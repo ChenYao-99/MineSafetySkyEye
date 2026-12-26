@@ -1,6 +1,6 @@
 from pathlib import Path
 import copy,json,sys,tempfile,unittest
-ROOT=Path('D:/LMHLD');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from runtime_paths import configure_runtime_paths
 configure_runtime_paths()
 import numpy as np,rasterio

@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest.mock import patch
 import argparse,base64,copy,hashlib,json,os,statistics,sys,time,zipfile
 
-ROOT=Path('D:/GeoMMAgent');OUT=ROOT/'cache/independent_acceptance_20261007/review_workflow_benchmark'
-BANK=Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json')
+ROOT=Path(__file__).resolve().parents[1];OUT=ROOT/'cache/independent_acceptance_20261007/review_workflow_benchmark'
+BANK=(ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json')
 
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()

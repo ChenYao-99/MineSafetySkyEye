@@ -11,7 +11,7 @@
 const fs = require("fs");
 const vm = require("vm");
 
-const FILE = process.argv[2] || "D:/GeoMMAgent/矿安天眼_前端演示(后端版).html";
+const FILE = process.argv[2] || require('node:path').join(__dirname, '..', '矿安天眼_前端演示(后端版).html');
 const html = fs.readFileSync(FILE, "utf8");
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
 if (!m) { console.error("✗ 找不到 <script> 段"); process.exit(2); }
@@ -254,6 +254,11 @@ render({...fakeData,agents:[{name:'EvidenceAuditAgent',output:'核对完成',sta
   quality:{workflow:{planned_steps:2,interrupted:false}}},'upload');
 ok('D3 两个实际角色均展示',E('rp-upload-steps').innerHTML.includes('EvidenceAuditAgent') && E('rp-upload-steps').innerHTML.includes('ReasoningAgent') && E('rp-upload-steps').innerHTML.includes('多智能体协作过程'));
 ok('D4 中文角色名称便于展示',E('rp-upload-steps').innerHTML.includes('证据核查') && E('rp-upload-steps').innerHTML.includes('报告推理'));
+render({...fakeData,agents:[{name:'EvidenceAuditAgent',output:'未通过',status:'invalid'}],
+  quality:{workflow:{planned_steps:3,interrupted:true,review_reasons:['双期时相、变化口径与原因需要复核'],
+    roles:[{name:'ReportReviewAgent',status:'not_executed'}]}}},'compare');
+ok('D4b 双期复核条件与实际执行状态分开显示', E('rp-compare-steps').innerHTML.includes('触发复核的条件：双期时相') &&
+   E('rp-compare-steps').innerHTML.includes('尚未执行：ReportReviewAgent'));
 const compactAudit=vm.runInContext('agentOutputText({name:"EvidenceAuditAgent",output:JSON.stringify({decision:"needs_review",checks:["工具统计"],unknowns:[],issues:[],source_ids:[]})})',sandbox);
 ok('D5 不渲染空核查段落',!compactAudit.includes('待确认条件：') && !compactAudit.includes('核查意见：') && compactAudit.includes('本次工具字段'));
 const noOutside=vm.runInContext('roiDetails({area_ratio:1,risk_inside:.1,mean_prob_inside:.5,level_inside_name:"待复核",risk_outside:null,level_outside:null,outside_available:false})',sandbox);

@@ -20,9 +20,9 @@ import backend as service
 from case_archive import CaseArchive
 from runtime_identity import runtime_fingerprint
 
-BANK = Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005')
+BANK = (ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005')
 OUT = ROOT / 'cache' / 'final_workflow_evidence_20261007'
-STATE = Path('D:/LMHLD/datasets/mine_benchmark_20261002/STATE.json')
+STATE = (ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/STATE.json')
 
 
 def digest(path):
@@ -42,7 +42,7 @@ def run():
     state_before = digest(STATE)
     protocol = read_json(BANK / 'reporting_protocol.json')
     bank_protocol = read_json(BANK / 'bank_protocol.json')
-    weight = Path('D:/LMHLD/models_prior/real_ft_T1b_ours_seed42/best_model.pth')
+    weight = (ROOT.parent / 'LMHLD/models_prior/real_ft_T1b_ours_seed42/best_model.pth')
     actual_weight_sha256 = digest(weight)
     assert actual_weight_sha256 == bank_protocol['selected_weights_sha256']
     bank = read_json(BANK / 'detector_bank.json')

@@ -77,7 +77,7 @@ def find_inline_handlers(*texts):
     pat = re.compile(r"""\bon(?:click|change|input|submit|load|error|mouseover)\s*=\s*["']([^"']*)["']""")
     for text in texts:
         for m in pat.finditer(text):
-            for fn in re.findall(r"([A-Za-z_$][\w$]*)\s*\(", m.group(1)):
+            for fn in re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", m.group(1)):
                 names.append(fn)
     return names
 
@@ -95,6 +95,11 @@ def find_defs(script):
     return defs
 
 
+def declared_report_slots(script):
+    actions = re.search(r"const\s+REPORT_ACTIONS\s*=\s*\{(.*?)\n\};", script, re.S)
+    return set(re.findall(r"^\s*(\w+)\s*:", actions.group(1), re.M)) if actions else set()
+
+
 def check_report_slots(script, id_set):
     """动态 id 约定检查 —— 本页报告块的 id 是 rp(slot, part) 拼出来的模板串,
     上面那套字面量检查**看不到它们**, 而这里恰恰是改动风险最集中的地方。
@@ -103,16 +108,14 @@ def check_report_slots(script, id_set):
       rp(slot, part)  →  id="rp-{slot}-{part}"
       rp(slot, "")    →  id="rp-{slot}"        （报告块本体）
 
-    slot 取值只可能来自字面量调用 rp("upload", ...)（变量形式 rp(slot,...) 的 slot
-    由调用方传入, 无法静态枚举）; part 取值则从两种形式里都能收。
+    从字面量调用及 REPORT_ACTIONS 收集 slot。从字面量及变量调用收集 part。
     """
     fails = []
     lit = re.findall(r"""\brp\(\s*["']([^"']*)["']\s*,\s*["']([^"']*)["']\s*\)""", script)
     any_part = re.findall(r"""\brp\(\s*[^,)]+,\s*["']([^"']+)["']\s*\)""", script)
-    if not lit:
+    slots = sorted({s for s, _ in lit} | declared_report_slots(script))
+    if not slots:
         return fails
-
-    slots = sorted({s for s, _ in lit})
     parts = sorted(set(any_part))
 
     for s in slots:
@@ -136,10 +139,7 @@ def check_slot_names(script):
     权威取值来自 REPORT_ACTIONS 的键 —— 那是个字面量对象, 静态可枚举。
     """
     fails = []
-    m = re.search(r"const\s+REPORT_ACTIONS\s*=\s*\{(.*?)\n\};", script, re.S)
-    if not m:
-        return fails
-    valid = set(re.findall(r"^\s*(\w+)\s*:", m.group(1), re.M))
+    valid = declared_report_slots(script)
     if not valid:
         return fails
 

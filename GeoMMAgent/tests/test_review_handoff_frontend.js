@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const html=fs.readFileSync('D:/GeoMMAgent/矿安天眼_前端演示(后端版).html','utf8');
+const html=fs.readFileSync(require('node:path').join(__dirname, '..', '矿安天眼_前端演示(后端版).html'),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const elements={};
 function el(id){return elements[id] ||= {id,style:{},value:'',files:[],src:'',textContent:'',innerHTML:'',

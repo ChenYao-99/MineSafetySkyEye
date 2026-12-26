@@ -18,7 +18,7 @@ train_prior.py — 第二阶段实验: 地质先验加权训练损失
   python train_prior.py --region Emilia-Romagna_Italy_32 --lambda 1.0 --epochs 100 --seed 42
   python train_prior.py --region Gorkha_Nepal_32 --lambda 0 --epochs 100   # 基线复训
 
-输出: D:\\LMHLD\\models_prior\\{region}_prior{λ}_seed{s}\\ 下
+输出: 项目目录下的 models_prior\\{region}_prior{λ}_seed{s}\\ 下
       best_model.pth / metrics.json / loss_curves.png
 """
 import os
@@ -45,7 +45,8 @@ os.environ["SM_FRAMEWORK"] = "torch"
 os.environ["SMP_DISABLE_VERSION_CHECK"] = "1"
 
 DATA_ROOT = r"F:\LMHLD\LMHLD_dataset_different_patch_sizes"
-OUT_ROOT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT_ROOT = os.path.join(ROOT, "models_prior")
 
 NUM_CHANNELS = 4      # B,G,R,NIR
 NUM_CLASSES = 1

@@ -811,17 +811,33 @@ footer {
       </div>
 
       <div class="note" style="margin:12px 0">
-        <label for="cmpRegistration">两期影像的位置对应：</label>
-        <select id="cmpRegistration">
-          <option value="auto">自动对齐并检查质量</option>
-          <option value="prealigned">已确认相同范围、分辨率和位置（同尺寸正射影像）</option>
+        <label for="cmpPolicy">对比流程</label>
+        <select id="cmpPolicy">
+          <option value="standard">常规双期对比</option>
+          <option value="active_rules">本地主动检测</option>
+          <option value="active_agents">多智能体主动检测（DashScope）</option>
+          <option value="rules">本地规则调度</option>
+          <option value="agents">多智能体调度（DashScope）</option>
         </select>
-        <label for="cmpModel" style="margin-left:12px">检测模型：</label>
-        <select id="cmpModel">
-          <option value="mine">矿区场景适配</option><option value="rgb_guarded">RGB联合适配（验证版）</option><option value="realfit">真实影像域适配</option>
-          <option value="base">通用基座</option><option value="baige">白格场景适配</option>
-          <option value="unified">跨域统一</option>
-        </select>
+        <div id="cmpStandardOptions" style="margin-top:8px">
+          <label for="cmpRegistration">两期影像的位置对应</label>
+          <select id="cmpRegistration">
+            <option value="auto">自动对齐并检查质量</option>
+            <option value="prealigned">已确认相同范围、分辨率和位置（同尺寸正射影像）</option>
+          </select>
+          <label for="cmpModel" style="margin-left:12px">检测模型</label>
+          <select id="cmpModel">
+            <option value="mine">矿区场景适配</option><option value="rgb_guarded">RGB联合适配（验证版）</option><option value="realfit">真实影像域适配</option>
+            <option value="base">通用基座</option><option value="baige">白格场景适配</option>
+            <option value="unified">跨域统一</option>
+          </select>
+        </div>
+        <div id="cmpMonitorOptions" style="margin-top:8px" hidden>
+          <label for="cmpBackups">备选 T2（可选）</label>
+          <input type="file" id="cmpBackups" accept=".tif,.tiff" multiple style="width:100%;font-size:var(--fs-sm)">
+          <div>使用矿区模型。两期 GeoTIFF 需有采集日期且格网一致。备选影像需与 T2 同日，最多 12 张。</div>
+          <div id="cmpCloudNote" hidden>运行时将候选编号、覆盖率和简化的变化统计发送至 DashScope，影像留在本机。</div>
+        </div>
       </div>
       <button class="run-btn" id="cmpBtn" onclick="runCompare()">
         <div class="spinner"></div>
@@ -1256,7 +1272,11 @@ async function scenePost(path, payload, signal) {
   let data;
   try { data = await response.json(); }
   catch { throw new Error(`服务返回 HTTP ${response.status}，未提供有效结果，请检查服务状态。`); }
-  if (!response.ok || data.error) throw new Error(data.error || `服务返回 HTTP ${response.status}`);
+  if (!response.ok || data.error) {
+    const error = new Error(data.error || `服务返回 HTTP ${response.status}`);
+    error.result = data;
+    throw error;
+  }
   return data;
 }
 function uploadSelection() {
@@ -1273,13 +1293,17 @@ function datasetSelection() {
     ds_reject:!!document.getElementById('dsCheck').checked,...(activeCaseId?{case_id:activeCaseId}:{})};
 }
 function compareSelection() {
+  const policy = document.getElementById('cmpPolicy').value || 'standard';
   return {t1:document.getElementById('cmpT1').files[0],t2:document.getElementById('cmpT2').files[0],
+    policy,backups:policy === 'standard' ? [] : Array.from(document.getElementById('cmpBackups').files),
     model:(document.getElementById('cmpModel') || {}).value || 'mine',
     registration:(document.getElementById('cmpRegistration') || {}).value || 'auto',case_id:activeCaseId};
 }
 function sameCompareSelection(a) {
   const b = compareSelection();
-  return a && a.t1 === b.t1 && a.t2 === b.t2 && a.model === b.model && a.registration === b.registration && a.case_id === b.case_id;
+  return a && a.t1 === b.t1 && a.t2 === b.t2 && a.model === b.model && a.registration === b.registration
+    && a.case_id === b.case_id && a.policy === b.policy && a.backups.length === b.backups.length
+    && a.backups.every((file, i) => file === b.backups[i]);
 }
 
 // part 为空时取报告块本身（id 是 rp-{slot}），否则取其内部部件（id 是 rp-{slot}-{part}）
@@ -1347,7 +1371,11 @@ function renderPipelineResult(data, slot) {
 
   // 智能体步骤（.agent-result 基样式 opacity:0，必须带 visible 才可见）
   const workflowView = workflowSummary(data);
-  let html = `<div class="step-title">🤖 ${escapeHtml(workflowView.title)}</div><div class="note">${escapeHtml(workflowView.detail)}${data.quality?.workflow?.reason ? '<br>' + escapeHtml(data.quality.workflow.reason) : ''}</div>`;
+  const reportWorkflow = data.quality?.workflow || {};
+  const reviewReasons = Array.isArray(reportWorkflow.review_reasons)
+    ? reportWorkflow.review_reasons.filter(reason => typeof reason === 'string' && reason.trim())
+    : [];
+  let html = `<div class="step-title">🤖 ${escapeHtml(workflowView.title)}</div><div class="note">${escapeHtml(workflowView.detail)}${reportWorkflow.reason ? '<br>' + escapeHtml(reportWorkflow.reason) : ''}${reviewReasons.length ? '<br>触发复核的条件：' + escapeHtml(reviewReasons.join('、')) : ''}</div>`;
   (data.agents || []).forEach((a, i, arr) => {
     const color = AGENT_COLORS[a.name] || "#666";
     const icon = AGENT_ICONS[a.name] || "🤖";
@@ -1903,7 +1931,14 @@ async function runPipeline() {
    ══════════════════════════════════════════════════════════════ */
 let cmpImages = { t1: null, t2: null };
 let lastCompareSelection = null;
-['cmpModel','cmpRegistration'].forEach(id => document.getElementById(id).addEventListener('change', () => invalidateScene('compare')));
+['cmpModel','cmpRegistration','cmpBackups'].forEach(id => document.getElementById(id).addEventListener('change', () => invalidateScene('compare')));
+document.getElementById('cmpPolicy').addEventListener('change', event => {
+  const standard = event.target.value === 'standard';
+  document.getElementById('cmpStandardOptions').hidden = !standard;
+  document.getElementById('cmpMonitorOptions').hidden = standard;
+  document.getElementById('cmpCloudNote').hidden = !['agents', 'active_agents'].includes(event.target.value);
+  invalidateScene('compare');
+});
 
 function bindComparePreview(inputId, imgId) {
   const input = document.getElementById(inputId);
@@ -1967,12 +2002,138 @@ function instanceChangeBlock(ci) {
     </div></div>`;
 }
 
+function monitoringPicture(png, caption) {
+  if (typeof png !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) return '';
+  return `<figure style="margin:0"><img src="data:image/png;base64,${png}" alt="${caption}" style="width:100%;max-height:300px;object-fit:contain;border-radius:var(--r-sm)"><figcaption>${caption}</figcaption></figure>`;
+}
+
+function monitoringOverview(comparison, revisit, assessment) {
+  const caption = '初筛变化叠加图';
+  const png = comparison?.change_overlay_b64;
+  const {width, height} = comparison?.observation?.grid || {};
+  const gridKnown = [width, height].every(value => Number.isSafeInteger(value) && value > 0);
+  if (!assessment || !gridKnown || typeof png !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) {
+    return monitoringPicture(png, caption);
+  }
+
+  const regions = assessment.state === 'evidence_supported' && Array.isArray(assessment.regions)
+    ? assessment.regions.map(region => ({bbox:region?.bbox, kind:'疑似变化外接范围', marker:'青色实框', stroke:'2px solid #38d9c9'})) : [];
+  const overlays = [{bbox:revisit?.window, kind:'复测窗口', marker:'白色虚框', stroke:'2px dashed #fff'}, ...regions];
+  const labels = [];
+  const outlines = [];
+  for (const {bbox, kind, marker, stroke} of overlays) {
+    if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isInteger)) continue;
+    const [x0,y0,x1,y1] = bbox;
+    if (x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0 || x1 > width || y1 > height) continue;
+    const position = `left:${x0 / width * 100}%;top:${y0 / height * 100}%;width:${(x1 - x0) / width * 100}%;height:${(y1 - y0) / height * 100}%`;
+    outlines.push(`<span aria-hidden="true" style="position:absolute;${position};border:${stroke};box-shadow:0 0 0 1px #182535;pointer-events:none"></span>`);
+    labels.push(`${marker} · ${kind}（列 ${x0}–${x1 - 1}，行 ${y0}–${y1 - 1}）`);
+  }
+  if (!outlines.length) return monitoringPicture(png, caption);
+  return `<figure style="margin:0 0 var(--sp-3)">
+    <div style="position:relative;width:min(100%,${300 * width / height}px);margin:auto">
+      <img src="data:image/png;base64,${png}" alt="${caption}" style="display:block;width:100%;height:auto;border-radius:var(--r-sm)">
+      ${outlines.join('')}
+    </div>
+    <figcaption>${caption}<br>${labels.join('<br>')}</figcaption>
+  </figure>`;
+}
+
+function activeMonitoringConclusion(assessment, monitoringStatus) {
+  if (!assessment && !monitoringStatus) return '';
+  const states = new Map([
+    ['evidence_supported','影像证据支持疑似变化'],
+    ['insufficient_evidence','证据不足，等待补查'],
+    ['observed_no_candidate','本次有效观测范围内未发现候选'],
+    ['observation_missing','共同观测不足，暂无法判断'],
+    ['simulated_deformation_escalation','形变回放演练'],
+  ]);
+  const reasons = new Map([
+    ['change_and_revisit_agree','复测结果与变化线索在空间上重叠。'],
+    ['no_validated_region','复测未获得符合采信条件的变化位置。'],
+    ['revisit_unavailable','复测未取得可用结果。'],
+    ['revisit_not_run','本次没有执行局部复测。'],
+    ['no_candidate_in_observed_area','这项结论仅适用于两期共同有效区域。'],
+    ['input_not_observable','请提供格网、采集时间和共同覆盖符合要求的影像。'],
+  ]);
+  const notifications = new Map([
+    ['investigate_candidate','影像核查提示，建议结合原始影像与同期作业记录核查。'],
+    ['request_observation','请补充有效观测后重新分析。'],
+    ['request_evidence_review','请复核现场作业记录或补充观测证据。'],
+    ['simulated_escalation','回放中触发了模拟升级条件。'],
+  ]);
+  const title = states.get(monitoringStatus?.state) || states.get(assessment?.state) || '证据结论待核验';
+  const reason = reasons.get(assessment?.reason);
+  const guidance = notifications.get(monitoringStatus?.notification);
+  return `<div class="note ${assessment?.state === 'evidence_supported' ? 'roi' : ''}">
+    <strong>${title}</strong>
+    ${reason ? `<div>${reason}</div>` : ''}
+    ${guidance ? `<div>${guidance}</div>` : ''}
+    <div>影像结论用于核查分流。现场预警依赖适用的连续形变与现场监测证据。</div>
+  </div>`;
+}
+
+function renderMonitorComparison(box, result) {
+  const first = result.trace.find(step => step.tool === 'inspect_compare');
+  const planned = result.trace.find(step => step.role === 'detection_planner');
+  const comparison = result.comparison;
+  const revisit = result.revisit;
+  const assessment = result.active_assessment;
+  const origin = new Map([['change_outside_mask','掩膜外补搜'], ['model_candidate','初筛候选复测']]).get(revisit?.source);
+  const revisitScale = Number.isInteger(revisit?.window_size) && revisit.window_size > 0 ? revisit.window_size : 64;
+  const percent = value => Number.isFinite(value) ? (value * 100).toFixed(2) + '%' : '待核验';
+  const reasons = {
+    no_eligible_t2_backup:'共同观测不足，请补充同日期、同格网且覆盖充足的备选影像。',
+    verified_grid_and_epoch_order_required:'请提供格网一致且含有可靠采集日期的两期 GeoTIFF。',
+    selector_failed:'选片智能体未返回有效动作。本地规则调度可用于重试。',
+    revisit_selector_failed:'复测智能体未返回有效动作。下方保留已完成的初筛。',
+    no_admissible_revisit_window:'当前没有符合复测条件的候选窗口。',
+    candidate_review_ended_after_initial_detection:'候选审核结束，保留初筛结果。',
+    active_search_receipt_invalid:'主动补搜返回的证据无法核验。',
+    revisit_region_evidence_invalid:'复测区域的证据无法定位到同一格网。',
+  };
+  const state = reasons[result.reason] || (result.status === 'complete' ? '' : '调度中止，请核查影像和服务状态。');
+  const decisions = (result.agent_decisions || []).map(step => {
+    const role = step.stage === 'pair' ? '观测规划智能体'
+      : step.stage === 'active_revisit' ? '检测与补搜智能体' : '检测复测智能体';
+    const action = step.status === 'complete' ? escapeHtml(step.action) : '本次未完成';
+    const fallback = step.status !== 'complete' && typeof step.fallback_action === 'string'
+      ? `，本地规则接续选择 ${escapeHtml(step.fallback_action)}` : '';
+    return `<div>${role} · ${action}${fallback}</div>`;
+  }).join('');
+  box.innerHTML = `<div class="note">
+    <strong>观测与检测记录</strong>
+    <div>主 T2 的共同有效覆盖率 ${percent(first?.observation?.common_valid_ratio)}</div>
+    ${planned ? `<div>检测使用 ${escapeHtml(planned.selected_t2)} · 共同有效覆盖率 ${percent(comparison?.observation?.common_valid_ratio)}</div>` : ''}
+    ${decisions}${state ? `<div>${state}</div>` : ''}
+  </div>
+  ${activeMonitoringConclusion(assessment, result.monitoring_status)}
+  ${monitoringOverview(comparison, revisit, assessment)}
+  ${revisit ? `<div class="note">
+    <strong>${escapeHtml(revisit.selected_roi)} · ${origin || '局部复测待核查'}</strong>
+    <div>共同有效观测 ${Number(revisit.baseline.valid_pixels)} 像元</div>
+    <div>新增疑似像元 ${Number(revisit.baseline.added_candidate_pixels)} → ${Number(revisit.follow_up.added_candidate_pixels)}</div>
+    <div class="cols">
+      ${monitoringPicture(revisit.baseline_added_preview_b64, '32 像素滑窗初筛 · 同一区域')}
+      ${monitoringPicture(revisit.follow_up_added_preview_b64, `${revisitScale} 像素滑窗复测 · 同一区域`)}
+    </div>
+    <div>红色标出新增疑似像元，请结合原影像和作业记录复核。</div>
+  </div>` : ''}`;
+}
+
 async function runCompare() {
   const box = document.getElementById("cmpResult");
   const btn = document.getElementById("cmpBtn");
   const reportBtn = document.getElementById("cmpReportBtn");
   const selection = compareSelection();
   if (!selection.t1 || !selection.t2) { invalidateScene('compare'); box.innerHTML = '<div class="note err">请先选择 T1（前期）和 T2（后期）两张影像</div>'; return; }
+  if (selection.backups.length > 12) { box.innerHTML = '<div class="note err">最多选择 12 张备选 T2。</div>'; return; }
+  const files = [selection.t1,selection.t2,...selection.backups];
+  const encodedBytes = files.reduce((total, file) => total + 4 * Math.ceil((file.size || 0) / 3), 0);
+  if (encodedBytes > 48 * 1024 * 1024) {
+    box.innerHTML = '<div class="note err">两期及备选影像的请求超过 48 MiB，请缩小影像范围或减少备选。</div>';
+    return;
+  }
   const job = beginSceneJob('compare', () => sameCompareSelection(selection));
   cmpImages = {t1:null,t2:null}; lastCompareSelection = null;
   btn.classList.add("running"); btn.disabled = true;
@@ -1980,8 +2141,14 @@ async function runCompare() {
   hideReport("compare");
   box.innerHTML = '<div class="note">⏳ 两期检测与变化分析中…</div>';
   try {
-    const [t1,t2] = await Promise.all([fileToB64(selection.t1),fileToB64(selection.t2)]);
+    const [t1,t2,...backups] = await Promise.all(files.map(fileToB64));
     if (!job.current()) return;
+    if (selection.policy !== 'standard') {
+      const monitored = await scenePost('monitor_compare', {image_t1:t1, image_t2:t2,
+        backup_images_t2:backups, policy:selection.policy}, job.signal);
+      if (job.current()) renderMonitorComparison(box, monitored);
+      return;
+    }
     const data = await scenePost('compare', {image_t1:t1,image_t2:t2,model_tag:selection.model,registration:selection.registration}, job.signal);
     if (!job.current()) return;
     cmpImages = {t1,t2,model_tag:selection.model,registration:selection.registration};
@@ -2009,7 +2176,11 @@ async function runCompare() {
     reportBtn.style.display = "";
   } catch (e) {
     if (!job.current()) return;
-    box.innerHTML = `<div class="note err">请求失败: ${escapeHtml(e.message)}</div>`;
+    if (selection.policy !== 'standard' && Array.isArray(e.result?.trace)) {
+      renderMonitorComparison(box, e.result);
+    } else {
+      box.innerHTML = `<div class="note err">请求失败: ${escapeHtml(e.message)}</div>`;
+    }
   } finally {
     finishSceneJob(job);
   }

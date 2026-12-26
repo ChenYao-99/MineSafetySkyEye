@@ -21,7 +21,8 @@ import segmentation_models_pytorch as smp
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-MODELS = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MODELS = os.path.join(ROOT, "models_prior")
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 

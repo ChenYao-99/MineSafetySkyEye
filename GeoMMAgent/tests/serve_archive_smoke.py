@@ -1,7 +1,7 @@
 """Restartable loopback-only archive acceptance server; inference/cloud forbidden."""
 from pathlib import Path
 import argparse,copy,json,sys,threading
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import backend as service
 from case_archive import CaseArchive
 from flask import jsonify
@@ -20,7 +20,7 @@ def fixture():
     created=not listing['cases']
     if created:
         case=service.case_archive.create_case('内部归档验收矿区','保存与重启复核','工程测试，不是现场试用')
-        bank=json.loads(Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
+        bank=json.loads((ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
         for name,region in [('LasCruces_single','upload'),('LasCruces_pair','compare')]:
             detection=copy.deepcopy(next(row['detection'] for row in bank['tasks'] if row['id']==name))
             service.cache_report({'region':region,'target_index':None,'detection':detection,'agents':[],'knowledge':[],

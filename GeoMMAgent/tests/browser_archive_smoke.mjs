@@ -1,6 +1,7 @@
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const out=process.env.ARCHIVE_ACCEPTANCE_OUT || 'D:/GeoMMAgent/cache/archive_workflow_acceptance_20261006';
+const out=process.env.ARCHIVE_ACCEPTANCE_OUT || fileURLToPath(new URL('../cache/archive_workflow_acceptance_20261006', import.meta.url));
 const base='http://127.0.0.1:5105',debug='http://127.0.0.1:9223';
 const reopening=process.argv.includes('--reopen');
 await fs.mkdir(out,{recursive:true});

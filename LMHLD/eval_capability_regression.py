@@ -23,7 +23,6 @@ import sys
 from datetime import datetime
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
 import numpy as np
 import cv2
 import torch
@@ -32,8 +31,9 @@ from detector import LandslideDetector
 from finetune_negatives import evaluate, NEG_NPY, _read_4ch, REAL_IMG, PS
 from nir_synth_utils import load_synth
 
-OUT = r"D:\LMHLD\experiments\mining_neg"
-MODELS_ROOT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "experiments", "mining_neg")
+MODELS_ROOT = os.path.join(ROOT, "models_prior")
 BASE_F1 = 0.7372                      # 微调前基座源域 F1
 BAIGE_LS = (420, 300, 800, 440)
 BAIGE_BG = [(1030, 780, 1270, 1240), (420, 620, 680, 860)]
@@ -69,8 +69,9 @@ def baige_probs(w, ps):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sp = json.load(open(os.path.join(r"D:\LMHLD\experiments\nir_train",
-                                     "neg_split_seed42.json"), encoding="utf-8"))
+    split_path = os.path.join(ROOT, "experiments", "nir_train", "neg_split_seed42.json")
+    with open(split_path, encoding="utf-8") as split:
+        sp = json.load(split)
     ho = np.asarray(sp["holdout_idx"], dtype=np.int64)
     neg = np.load(NEG_NPY)
     synth = load_synth("nir_synth", 42)

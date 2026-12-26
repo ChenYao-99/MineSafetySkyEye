@@ -36,13 +36,13 @@ import torch.optim as optim
 import segmentation_models_pytorch as smp
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
 
 from data_paths import resolve_data_root
 DATA_ROOT = resolve_data_root("native")
-MODELS_ROOT = r"D:\LMHLD\models_prior"
-OUT = r"D:\LMHLD\experiments\domain_gap"
-OUT16 = r"D:\LMHLD\experiments\nir_train"          # 第十六组产物
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MODELS_ROOT = os.path.join(ROOT, "models_prior")
+OUT = os.path.join(ROOT, "experiments", "domain_gap")
+OUT16 = os.path.join(ROOT, "experiments", "nir_train")          # 第十六组产物
 NEG_NPY = os.path.join(OUT, "negatives.npy")
 # 合成器共用实现(第十六组抽库; 见 nir_synth_utils 的模块说明)
 from nir_synth_utils import load_synth, synth_nir   # noqa: E402

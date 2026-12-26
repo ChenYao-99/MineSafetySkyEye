@@ -97,7 +97,7 @@ class LandslideDetector:
 
     @torch.no_grad()
     def detect_image(self, image_hwc, stride=None, patch_norm=None,
-                     nir_synth_model=None, max_batch=None):
+                     nir_synth_model=None, max_batch=None, window_size=None):
         """
         对整幅影像流式滑窗推理，逐批归一化、合成、预测与回填。
 
@@ -123,7 +123,9 @@ class LandslideDetector:
         if not np.isfinite(image_hwc).all():
             raise ModelNumericalError('检测输入含非有限数')
         H, W, C = image_hwc.shape
-        ps = self.patch_size
+        ps = self.patch_size if window_size is None else window_size
+        if window_size is not None and (type(window_size) is not int or window_size not in (32, 64)):
+            raise ValueError('复测滑窗须为32或64像素')
         stride = ps if stride is None else stride
         if isinstance(stride, bool) or not isinstance(stride, (int, np.integer)) or not 1 <= stride <= ps:
             raise ValueError('滑窗步长须为1到patch_size之间的整数，不能产生未覆盖像素')

@@ -14,7 +14,7 @@ OUT=ROOT/'cache/engineering_hardening_20261007/latest_live'
 BASE='http://127.0.0.1:5122';DET='http://127.0.0.1:5123'
 AGENT_PY=Path('D:/Miniconda3/envs/GeoMMA/python.exe')
 ML_PY=Path('D:/Miniconda3/envs/lmhld/python.exe')
-ML=Path('D:/LMHLD')
+ML=ROOT.with_name('LMHLD')
 session=requests.Session();session.trust_env=False
 
 
@@ -53,7 +53,7 @@ def main():
     profile=OUT/'edge_profile';edge=None;started=False
     try:
         with (OUT/'startup.log').open('wb') as log:
-            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'start_demo.ps1'),
+            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/start_demo.ps1'),
                 '-NoBrowser','-LocalFactsOnly','-AgentPython',str(AGENT_PY),'-DetectorPython',str(ML_PY),
                 '-BackendPort','5122','-DetectorPort','5123'],env=environment,stdout=log,stderr=subprocess.STDOUT,
                 timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -130,7 +130,7 @@ def main():
             try:edge.wait(timeout=10)
             except subprocess.TimeoutExpired:edge.kill()
         if started:
-            subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'stop_demo.ps1'),
+            subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/stop_demo.ps1'),
                 '-BackendPort','5122','-DetectorPort','5123'],capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
         time.sleep(1)
         if profile.exists():

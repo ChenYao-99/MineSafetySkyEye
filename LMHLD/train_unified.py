@@ -38,7 +38,8 @@ from train_prior import compute_prior_map
 
 NATIVE = r"F:\LMHLD\LMHLD_dataset_different_patch_sizes"
 TILED = r"F:\LMHLD\LMHLD_tiled"
-OUT_ROOT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT_ROOT = os.path.join(ROOT, "models_prior")
 PS = 32
 
 # 区域 → (数据根目录, 文件夹名)

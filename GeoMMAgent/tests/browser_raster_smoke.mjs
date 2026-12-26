@@ -1,5 +1,6 @@
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
-const output=process.env.KAT_BROWSER_SMOKE_DIR || 'D:/GeoMMAgent/cache/raster_browser_smoke';
+const output=process.env.KAT_BROWSER_SMOKE_DIR || fileURLToPath(new URL('../cache/raster_browser_smoke', import.meta.url));
 const base=process.env.KAT_RASTER_SMOKE_URL || 'http://localhost:5100';
 const debug=process.env.KAT_RASTER_DEBUG_URL || 'http://127.0.0.1:9222';
 await fs.mkdir(output,{recursive:true});
@@ -20,7 +21,7 @@ await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,devic
 await command('Page.navigate',{url:base+'/'});
 for(let i=0;i<15;i++){if(await value("Boolean(document.getElementById('mineFile'))"))break;await new Promise(r=>setTimeout(r,500));}
 const doc=await command('DOM.getDocument');const input=await command('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#mineFile'});
-await command('DOM.setFileInputFiles',{nodeId:input.nodeId,files:['D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif']});
+await command('DOM.setFileInputFiles',{nodeId:input.nodeId,files:[fileURLToPath(new URL('../../LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif', import.meta.url))]});
 let state;
 for(let i=0;i<25;i++){
  state=await value("({gsd:document.getElementById('gsdInput').value,status:document.getElementById('gsdStatus').textContent,image:document.getElementById('mineThumb').src,roiVisible:document.getElementById('roiWrap').style.display,meta:lastMeta})");

@@ -1,17 +1,20 @@
 """Task timing excludes automation from human evidence; nonce and reopen checks matter."""
 from pathlib import Path
 import copy,json,sys,tempfile,unittest
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 from task_study import TaskStudy
 from case_archive import ArchiveError
 
 
+@unittest.skipUnless((ROOT / 'cache/high_value_sprint_20261008/task_bank.json').is_file(),
+                     'Requires local evaluation fixtures: cache/high_value_sprint_20261008/task_bank.json')
 class TaskStudyTests(unittest.TestCase):
     def setUp(self):
-        root=Path('D:/GeoMMAgent/cache/task_study_unit');root.mkdir(exist_ok=True)
+        root=ROOT / 'cache/task_study_unit';root.mkdir(parents=True,exist_ok=True)
         self.temp=tempfile.TemporaryDirectory(dir=root);self.addCleanup(self.temp.cleanup)
         self.tick=0
-        self.store=TaskStudy('D:/GeoMMAgent/cache/high_value_sprint_20261008/task_bank.json',self.temp.name,clock=lambda:self.tick)
+        self.store=TaskStudy(ROOT / 'cache/high_value_sprint_20261008/task_bank.json',self.temp.name,clock=lambda:self.tick)
 
     def test_real_self_report_requires_confirmation_and_cannot_skip_handoff(self):
         with self.assertRaises(ArchiveError):self.store.create({'participant_kind':'human_self_reported','role':'同学'})

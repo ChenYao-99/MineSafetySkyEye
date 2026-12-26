@@ -15,6 +15,9 @@ from report_grounding import check_detection_numbers
 
 
 class EvidenceContracts(unittest.TestCase):
+    @unittest.skipUnless((ROOT / 'maintenance/phase2_20261013/results.json').is_file() and
+                         (ROOT / 'maintenance/phase2_20261013/protocol.json').is_file(),
+                         'Requires local evaluation fixtures: maintenance/phase2_20261013/results.json')
     def test_actual_old_numeric_prose_is_withheld_after_fields_are_corrected(self):
         study = json.loads((ROOT/'maintenance/phase2_20261013/results.json').read_text(encoding='utf-8'))
         protocol = json.loads((ROOT/'maintenance/phase2_20261013/protocol.json').read_text(encoding='utf-8'))

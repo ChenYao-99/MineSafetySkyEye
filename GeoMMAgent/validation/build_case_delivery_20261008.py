@@ -2,7 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 import argparse,base64,hashlib,json,os,shutil,subprocess,sys,zipfile
-ROOT=Path(__file__).resolve().parents[1];ML=Path('D:/LMHLD');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];ML=ROOT.with_name('LMHLD');sys.path.insert(0,str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
 import psutil,requests
@@ -36,7 +36,7 @@ def main():
     records=[]
     try:
         with (OUT/'startup.log').open('wb') as log:
-            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'start_demo.ps1'),
+            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/start_demo.ps1'),
                 '-NoBrowser','-LocalFactsOnly','-BackendPort','5200','-DetectorPort','5201'],env=env,stdout=log,stderr=subprocess.STDOUT,
                 timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
         assert result.returncode==0,'See startup.log'
@@ -104,7 +104,7 @@ inputs/ 保存本次原始前后期四波段影像，未经重采样。source_pr
             'source_roles_and_independent_failure_limits_visible':True,'new_unseen_mine_predictions_or_cloud_calls_or_model_fits':0,
             'production_archive_written':False,'runtime_identity':{'backend':health['backend_runtime_sha256']}})
     finally:
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'stop_demo.ps1'),
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/stop_demo.ps1'),
             '-BackendPort','5200','-DetectorPort','5201'],env=env,capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
 
 

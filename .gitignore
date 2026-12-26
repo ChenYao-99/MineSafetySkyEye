@@ -31,6 +31,7 @@ yolo_out/
 *.db-*
 GeoMMAgent/data/
 GeoMMAgent/demo/
+GeoMMAgent/矿安天眼.exe
 LMHLD/datasets/
 LMHLD/models_prior/
 *.pt

@@ -45,6 +45,7 @@ class ReportWorkflowTests(unittest.TestCase):
         self.assertIn('同次工具字段',captured[1][1])
         self.assertEqual(trace.final_answer,'WRITER_DRAFT')
         self.assertFalse(coord.status(trace)['interrupted'])
+        self.assertEqual(coord.status(trace)['review_reasons'], [])
 
     def test_pair_has_review_and_receives_the_actual_writer_draft(self):
         self.facts.update(kind='compare',band_meta={'t1':self.facts['band_meta'],'t2':self.facts['band_meta']})
@@ -52,6 +53,7 @@ class ReportWorkflowTests(unittest.TestCase):
         self.assertEqual([name for name,_ in captured],['EvidenceAuditAgent','ReasoningAgent','ReportReviewAgent'])
         self.assertIn('WRITER_DRAFT',captured[2][1])
         self.assertEqual(trace.final_answer,'FINAL_REVIEW')
+        self.assertIn('双期时相、变化口径与原因需要复核', coord.status(trace)['review_reasons'])
 
     def test_unknown_time_and_conflicting_support_add_review(self):
         self.facts['band_meta']['acquisition_datetime']=None

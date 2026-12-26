@@ -23,13 +23,15 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
+from project_runtime import detector_directory
 
 sys.stdout.reconfigure(encoding="utf-8")
 
 BACKEND = "http://localhost:5100"
 DETECTOR = "http://localhost:5101"
-ROOT = r"D:\LMHLD"
-AGENT = r"D:\GeoMMAgent"
+AGENT = Path(__file__).resolve().parent
+ROOT = detector_directory(AGENT)
 
 OK, BAD, WARN = "[OK]  ", "[FAIL]", "[WARN]"
 problems = []
@@ -85,8 +87,13 @@ def main():
             else:
                 extra = f"  detector_loaded={body.get('detector_loaded')}"
             print(f"  {OK} {name}: 200{extra}")
-            if name.startswith("后端") and not body.get("detector_loaded"):
-                problems.append("后端报告 detector_loaded=False（检测服务没连上）")
+            if name.startswith("后端") and not body.get("detector_online"):
+                problems.append("检测服务未连接")
+            elif name.startswith("后端") and not body.get("detector_runtime_compatible"):
+                problems.append("检测服务与当前后端的源码版本不一致")
+            expected = AGENT if name.startswith("后端") else ROOT
+            if Path(body.get("runtime_root", "")).resolve() != expected:
+                problems.append(f"{name} 使用了其他目录的服务")
         else:
             print(f"  {BAD} {name}: {st if st else body}")
             problems.append(f"{name} 健康检查失败")
@@ -94,7 +101,7 @@ def main():
     # ③ 权重文件
     head("③ 权重文件")
     try:
-        sys.path.insert(0, ROOT)
+        sys.path.insert(0, str(ROOT))
         from detector_service import UPLOAD_MODELS, UPLOAD_THRESHOLDS
         for k, v in UPLOAD_MODELS.items():
             p = v[0]
@@ -187,13 +194,11 @@ def main():
     for p in problems:
         print(f"      · {p}")
     print("\n  处置办法（按顺序试）：")
-    print("   1. 双击  D:\\GeoMMAgent\\start_backend_5100.bat")
-    print("      （必须**双击**。从 git bash / PowerShell 脚本里调用会因编码与引号问题失败：")
-    print("       bat 的注释会被 cmd 按 GBK 误当命令执行，报 'xxx 不是内部或外部命令'。）")
-    print("   2. 等 30~60 秒（后端要加载 RAG 知识库与检测模型），再跑一次本脚本。")
-    print("   3. 仍不行：看桌面弹出的 'KAT-Backend' 控制台窗口里的报错。")
+    print("   1. 从项目目录双击「矿安天眼.exe」，需要网页版时从「工具」菜单打开。")
+    print("   2. 等工作台加载完成，再跑一次本脚本。再次双击会停止桌面版。")
+    print("   3. 如果启动失败，查看项目 cache/launcher 下的后台日志。")
     print("   4. 检测服务 5101 未起来时，后端启动日志里会有 '滑坡检测服务' 相关提示；")
-    print("      也可直接手动跑： D:\\Miniconda3\\envs\\lmhld\\python.exe D:\\LMHLD\\detector_service.py 5101")
+    print(f'      也可直接手动跑： D:\\Miniconda3\\envs\\lmhld\\python.exe "{ROOT / "detector_service.py"}" 5101')
     return 1
 
 

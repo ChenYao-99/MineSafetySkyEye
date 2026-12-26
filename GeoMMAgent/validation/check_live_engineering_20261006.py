@@ -6,7 +6,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
 OUT=ROOT/'cache/engineering_integrity_20261006';OUT.mkdir(exist_ok=True)
@@ -44,7 +44,7 @@ def main():
             checks.append({'service':host,'status':status,'JSON_error':True})
     status,body,_=post(backend+'/api/pipeline',{'sample_index':True})
     assert status==400;checks.append({'service':backend,'status':status,'invalid_index_before_inference':True})
-    source=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
+    source=(ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
     status,info,_=post(backend+'/api/inspect_upload',{'image':base64.b64encode(source.read_bytes()).decode('ascii')})
     assert status==200 and info['preview_b64'] and info['band_meta']['nir_source']=='measured'
     checks.append({'service':backend,'status':status,'actual_development_GeoTIFF_preview':True,

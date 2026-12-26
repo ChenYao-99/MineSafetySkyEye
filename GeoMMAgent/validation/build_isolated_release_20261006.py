@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import ast,hashlib,json,shutil,sys,os,stat
-ROOT=Path('D:/GeoMMAgent');ML=Path('D:/LMHLD');OUT=ROOT/'cache/deployment_soak_20261006'
+ROOT=Path(__file__).resolve().parents[1];ML=ROOT.with_name('LMHLD');OUT=ROOT/'cache/deployment_soak_20261006'
 
 
 def sha(path):
@@ -41,10 +41,10 @@ def imports(root,path):
 
 def main():
     release=OUT/'release';agent=release/'GeoMMAgent';detector=release/'LMHLD'
-    copy_runtime(ROOT,agent,['backend.py','coordinator','configs','exec_agents','toolkit','geomm_mcp','project_runtime.py',
+    copy_runtime(ROOT,agent,['backend.py','coordinator','configs','exec_agents','toolkit','geomm_mcp','monitoring','project_runtime.py',
                              'case_archive.py','review_handoff.py','comparison_reporting.py','http_contract.py',
                              'evidence_reporting.py','report_grounding.py'])
-    copy_runtime(ML,detector,['detector_service.py','knowledge_base.py','geo_tools.py','geo_geometry.py'])
+    copy_runtime(ML,detector,['detector_service.py','paired_revisit.py','knowledge_base.py','geo_tools.py','geo_geometry.py'])
     for name in ['knowledge_sources.json','knowledge_chunks.json','model_registry.json']:shutil.copy2(ML/name,detector/name)
     for name in ['LICENSE','NOTICE']:
         if (ROOT/name).exists():shutil.copy2(ROOT/name,agent/name)

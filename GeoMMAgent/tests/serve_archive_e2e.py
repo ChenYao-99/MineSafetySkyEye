@@ -1,7 +1,7 @@
 """Real detector proxy with local grounded fallback and an isolated archive."""
 from pathlib import Path
 import argparse,sys,threading
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import backend as service
 from case_archive import CaseArchive
 from flask import jsonify

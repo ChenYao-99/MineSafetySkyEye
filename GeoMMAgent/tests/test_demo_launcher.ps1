@@ -1,10 +1,11 @@
-﻿# Guard against false readiness or duplicate service creation on occupied ports.
+# Guard against false readiness or duplicate service creation on occupied ports.
 $ErrorActionPreference='Stop'
-$taskRoot='D:\GeoMMAgent'
-$taskLauncher=Join-Path $taskRoot 'start_demo.ps1'
+$taskRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$taskLauncher=Join-Path $taskRoot 'deployment\launchers\start_demo.ps1'
 $taskHash=(Get-FileHash -LiteralPath (Join-Path $taskRoot 'backend.py') -Algorithm SHA256).Hash.ToLowerInvariant()
 $global:katLauncherTestStarted=0
 $global:katLauncherTestHash=$taskHash
+$global:katLauncherTestRoot=$taskRoot
 $global:katLauncherTestRuntimeHash=& 'D:\Miniconda3\envs\GeoMMA\python.exe' (Join-Path $taskRoot 'runtime_identity.py') backend
 $taskPreviousArchive=$env:KAT_CASE_ARCHIVE_PATH
 $taskArchive=Join-Path $taskRoot 'cache\launcher_contract_unused.sqlite3'
@@ -12,8 +13,8 @@ $env:KAT_CASE_ARCHIVE_PATH=$taskArchive
 function Start-Process { $global:katLauncherTestStarted++; throw 'Test forbids process creation' }
 function Get-NetTCPConnection { return @{LocalPort=$LocalPort;OwningProcess=999999} }
 function Invoke-RestMethod {
-    $state=@{service='kat-backend';runtime_root='D:\GeoMMAgent';backend_code_sha256=$global:katLauncherTestHash;
-        backend_runtime_sha256=$global:katLauncherTestRuntimeHash;archive_database_path='D:\GeoMMAgent\cache\launcher_contract_unused.sqlite3';
+    $state=@{service='kat-backend';runtime_root=$global:katLauncherTestRoot;backend_code_sha256=$global:katLauncherTestHash;
+        backend_runtime_sha256=$global:katLauncherTestRuntimeHash;archive_database_path=$env:KAT_CASE_ARCHIVE_PATH;
         reporting_mode='local_facts_only';detector_online=$true;detector_runtime_compatible=$true}
     switch ($global:katLauncherTestScenario) {
         'other' {$state.service='other-service'}
@@ -47,6 +48,7 @@ try {
     }
     if ($global:katLauncherTestStarted -ne 0) { throw 'Launcher started duplicate or forbidden processes' }
     $taskCache=Join-Path $taskRoot 'cache\engineering_hardening_20261007'
+    New-Item -ItemType Directory -Path $taskCache -Force | Out-Null
     @{passed=$true;checks=$taskChecks;processes_started=0;health_responses_mocked=$true;scope='launcher rejection contracts;actual recovery tested separately'} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $taskCache 'launcher_contract_verification.json') -Encoding utf8
     Write-Output 'PASS 7 mismatched or occupied-service launcher refusals;no duplicate processes'
 } finally { $env:KAT_CASE_ARCHIVE_PATH=$taskPreviousArchive }

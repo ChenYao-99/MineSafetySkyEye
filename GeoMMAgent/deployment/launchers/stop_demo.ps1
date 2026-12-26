@@ -1,12 +1,12 @@
 param(
-    [string]$DetectorDirectory = 'D:\LMHLD',
+    [string]$DetectorDirectory = $(if ($env:KAT_LMHLD_DIR) { $env:KAT_LMHLD_DIR } else { Join-Path $PSScriptRoot '..\..\..\LMHLD' }),
     [ValidateRange(1024,65535)][int]$BackendPort = 5100,
     [ValidateRange(1024,65535)][int]$DetectorPort = 5101
 )
 $ErrorActionPreference = 'Stop'
 $taskSystemModules = [IO.Path]::Combine($PSHOME, 'Modules')
 $env:PSModulePath = $taskSystemModules + [IO.Path]::PathSeparator + $env:PSModulePath
-$taskRoot = [IO.Path]::GetFullPath($PSScriptRoot)
+$taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $taskServices = @{
     $BackendPort = (Join-Path $taskRoot 'backend.py')
     $DetectorPort = (Join-Path ([IO.Path]::GetFullPath($DetectorDirectory)) 'detector_service.py')

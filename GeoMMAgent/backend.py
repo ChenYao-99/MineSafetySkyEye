@@ -29,8 +29,8 @@ from http_contract import install_json_errors, validate_analysis_fields
 from case_archive import CaseArchive, ArchiveError
 from runtime_identity import runtime_fingerprint
 import sqlite3
-from datetime import datetime
-from project_runtime import configure_runtime_paths
+from datetime import date, datetime
+from project_runtime import configure_runtime_paths, detector_directory
 configure_runtime_paths()
 
 from flask import Flask, request, jsonify, send_file
@@ -61,12 +61,11 @@ def archive_database_error(error):
     app.logger.error('案例归档数据库操作失败: %s', type(error).__name__)
     return jsonify({'error': '案例归档暂不可用，请检查D盘空间与数据库访问状态', 'status_code': 503}), 503
 
-# GeoMMAgent 源码目录（D:\GeoMMAgent\）
-# 注意：你的目录结构是 D:\GeoMMAgent\configs/ coordinator/ toolkit/ 等
+# GeoMMAgent 源码目录
 # 不再有额外的 GeoMMAgent 子目录层级
 GEOMM_DIR = BASE_DIR
 
-# 加载 .env（D:\GeoMMAgent\.env）
+# 加载项目根目录的 .env
 from dotenv import load_dotenv
 env_path = BASE_DIR / ".env"
 if env_path.exists():
@@ -236,6 +235,151 @@ def _install_summary_fault_fix():
     print("[summary-fix] 已安装: 摘要不含base64 + 空摘要不清记忆 + user消息补偿恢复")
 
 
+# ── 检测侧仓库 (LMHLD) 的模块依赖 ─────────────────────
+# 本后端会引用检测侧仓库(LMHLD)的三个模块:
+#   knowledge_base (RAG 知识库) / geo_tools (定量分析) / geo_geometry (多粒度几何)
+# 这是**跨仓库依赖**, 且检测侧运行在独立的 lmhld 环境(本进程只读其纯 numpy 模块)。
+#
+# 设计原则: 跨仓依赖必须显式声明 + 可配置 + 缺失时降级而非崩溃。
+#   · 默认加载同级 LMHLD，独立部署可用 KAT_LMHLD_DIR 指定检测目录
+#   · 目录不存在时给出明确告警, 服务仍能启动, 仅相关功能降级
+# 这样两个仓库各自可独立克隆运行(功能降级), 边界清晰。
+LMHLD_DIR = str(detector_directory(BASE_DIR))
+if os.path.isdir(LMHLD_DIR):
+    sys.path.insert(0, LMHLD_DIR)
+    print(f"检测侧仓库已挂载: {LMHLD_DIR}")
+else:
+    print(f"WARNING: 检测侧仓库目录不存在: {LMHLD_DIR}")
+    print("         定量分析/几何量测/RAG 知识库将降级不可用;")
+    print("         如目录在别处, 请设置环境变量 KAT_LMHLD_DIR 指向它")
+
+# ── 露天矿安全知识库 (RAG 检索) ──────────────────────
+kb = None
+try:
+    from knowledge_base import KnowledgeBase
+    kb = KnowledgeBase()
+    print(f"露天矿安全知识库已加载: {len(kb.docs)} 条知识 / {len(kb.sources)} 个来源")
+except Exception as e:
+    print(f"WARNING: 知识库加载失败: {e}")
+
+# 定量分析工具集 (对标 Earth-Agent 的 Index/Analysis 工具包)
+try:
+    from geo_tools import format_quant_block
+    print("定量分析工具集已加载 (NDVI/区域统计/趋势/对比)")
+except Exception as e:
+    format_quant_block = None
+    print(f"WARNING: 定量工具加载失败: {e}")
+
+
+# ── 滑坡检测服务 (detector_service.py, lmhld 环境) ────
+DETECTOR_PY = os.environ.get("KAT_DETECTOR_PY", r"D:\Miniconda3\envs\lmhld\python.exe")
+DETECTOR_SERVICE = str(pathlib.Path(LMHLD_DIR) / "detector_service.py")
+DETECTOR_PORT = int(os.environ.get("DETECTOR_PORT", 5101))
+DETECTOR_URL = f"http://127.0.0.1:{DETECTOR_PORT}"
+_detector_proc = None
+AUTO_RECOVER_DETECTOR=os.environ.get('KAT_AUTO_RECOVER_DETECTOR','1').lower() in ('1','true')
+_detector_supervisor=None
+BACKEND_RUNTIME_SHA256=runtime_fingerprint(BASE_DIR,'backend')
+EXPECTED_DETECTOR_RUNTIME_SHA256=runtime_fingerprint(LMHLD_DIR,'detector')
+
+
+def detector_identity_matches(identity):
+    return bool(identity and identity.get('service')=='kat-detector'
+                and identity.get('runtime_sha256')==EXPECTED_DETECTOR_RUNTIME_SHA256
+                and os.path.normcase(os.path.abspath(identity.get('runtime_root','')))==os.path.normcase(os.path.abspath(LMHLD_DIR)))
+
+
+def detector_port_active():
+    import socket
+    for host in ('127.0.0.1','::1'):
+        try:
+            with socket.create_connection((host,DETECTOR_PORT),timeout=.2):return True
+        except OSError:pass
+    return False
+
+
+def start_detector_service():
+    """启动滑坡检测服务子进程 (独立 GPU 环境)"""
+    global _detector_proc
+    if not (os.path.exists(DETECTOR_PY) and os.path.exists(DETECTOR_SERVICE)):
+        print("WARNING: 检测服务脚本不存在, 检测功能不可用")
+        return
+    # 检查两个回环地址，避免 Windows 下同端口重复绑定。
+    if detector_port_active():
+        identity = detector_request("/api/health", method="GET")
+        if detector_identity_matches(identity):
+            print("滑坡检测服务已在运行, 直接复用:", DETECTOR_URL)
+        else:
+            print("WARNING: 检测端口已有监听但未通过来源校验，未额外启动检测进程")
+        return
+    try:
+        _detector_proc = subprocess.Popen(
+            [DETECTOR_PY, DETECTOR_SERVICE, str(DETECTOR_PORT)],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except OSError as error:
+        print(f"WARNING: 检测服务启动失败: {error}")
+
+
+def wait_for_detector():
+    """检测子进程与协调器并行初始化，完成后再对外提供工作台。"""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if _detector_proc is not None and _detector_proc.poll() is not None:
+            print("WARNING: 检测子进程已退出")
+            return False
+        if detector_port_active():
+            identity = detector_request("/api/health", method="GET")
+            if detector_identity_matches(identity) and identity.get("status") == "ok":
+                if os.environ.get("KAT_REQUIRE_CUDA") == "1" and identity.get("cuda_memory") is None:
+                    print("WARNING: 检测服务未提供可用的 CUDA 设备")
+                    return False
+                print("滑坡检测服务已就绪:", DETECTOR_URL)
+                return True
+            if identity is not None:
+                print("WARNING: 检测服务来源不匹配，未报告启动成功")
+                return False
+        elif _detector_proc is None:
+            return False
+        time.sleep(0.2)
+    print("WARNING: 检测服务启动超时, 检测功能暂不可用")
+    return False
+
+
+def detector_request(path, payload=None, method="POST"):
+    """Preserve detector validation errors and status codes through the HTTP proxy."""
+    if path != '/api/health':
+        identity=detector_request('/api/health',method='GET')
+        if identity is None:
+            return {'error':'检测服务不可用，请启动检测服务','status_code':503}
+        if not detector_identity_matches(identity):
+            return {'error':'检测服务代码或知识版本不一致，请停止旧服务后重新启动；未使用旧版本生成结果',
+                    'status_code':503,'inference_status':'runtime_version_mismatch'}
+    try:
+        if method == "GET":
+            req = DETECTOR_URL + path
+        else:
+            req = urllib.request.Request(DETECTOR_URL + path, data=json.dumps(payload).encode(),
+                                         headers={"Content-Type": "application/json"})
+        timeout=3 if path=='/api/health' else int(os.environ.get("KAT_PROXY_TIMEOUT", 600))
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        try:
+            error = json.loads(exc.read().decode())
+        except Exception:
+            error = {"error": f"检测服务返回HTTP {exc.code}"}
+        error["status_code"] = exc.code
+        return error
+    except Exception as exc:
+        print(f"[proxy] 检测服务请求失败 {path}: {exc}")
+        return None
+
+
+# 仅启动独立服务时拉起检测进程。导入后端做测试时不占用检测端口。
+if __name__ == "__main__":
+    start_detector_service()
+
 # ── 初始化 GeoMMAgent ────────────────────────────────
 _cfg = {}
 coordinator = None
@@ -268,144 +412,6 @@ try:
 except Exception as e:
     print(f"GeoMMAgent 初始化失败: {e}")
     print("自动分析不可用；检测链路仅输出带来源的事实汇总")
-
-# ── 检测侧仓库 (LMHLD) 的模块依赖 ─────────────────────
-# 本后端会引用检测侧仓库(LMHLD)的三个模块:
-#   knowledge_base (RAG 知识库) / geo_tools (定量分析) / geo_geometry (多粒度几何)
-# 这是**跨仓库依赖**, 且检测侧运行在独立的 lmhld 环境(本进程只读其纯 numpy 模块)。
-#
-# 设计原则: 跨仓依赖必须显式声明 + 可配置 + 缺失时降级而非崩溃。
-#   · 路径可用环境变量 KAT_LMHLD_DIR 覆盖(默认 D:\LMHLD)
-#   · 目录不存在时给出明确告警, 服务仍能启动, 仅相关功能降级
-# 这样两个仓库各自可独立克隆运行(功能降级), 边界清晰。
-LMHLD_DIR = os.environ.get("KAT_LMHLD_DIR", r"D:\LMHLD")
-if os.path.isdir(LMHLD_DIR):
-    sys.path.insert(0, LMHLD_DIR)
-    print(f"检测侧仓库已挂载: {LMHLD_DIR}")
-else:
-    print(f"WARNING: 检测侧仓库目录不存在: {LMHLD_DIR}")
-    print("         定量分析/几何量测/RAG 知识库将降级不可用;")
-    print("         如目录在别处, 请设置环境变量 KAT_LMHLD_DIR 指向它")
-
-# ── 露天矿安全知识库 (RAG 检索) ──────────────────────
-kb = None
-try:
-    from knowledge_base import KnowledgeBase
-    kb = KnowledgeBase()
-    print(f"露天矿安全知识库已加载: {len(kb.docs)} 条知识 / {len(kb.sources)} 个来源")
-except Exception as e:
-    print(f"WARNING: 知识库加载失败: {e}")
-
-# 定量分析工具集 (对标 Earth-Agent 的 Index/Analysis 工具包)
-try:
-    from geo_tools import format_quant_block
-    print("定量分析工具集已加载 (NDVI/区域统计/趋势/对比)")
-except Exception as e:
-    format_quant_block = None
-    print(f"WARNING: 定量工具加载失败: {e}")
-
-
-# ── 滑坡检测服务 (detector_service.py, lmhld 环境) ────
-DETECTOR_PY = os.environ.get("KAT_DETECTOR_PY", r"D:\Miniconda3\envs\lmhld\python.exe")
-DETECTOR_SERVICE = str(pathlib.Path(LMHLD_DIR) / "detector_service.py")
-DETECTOR_PORT = int(os.environ.get("DETECTOR_PORT", 5101))
-DETECTOR_URL = f"http://localhost:{DETECTOR_PORT}"
-_detector_proc = None
-AUTO_RECOVER_DETECTOR=os.environ.get('KAT_AUTO_RECOVER_DETECTOR','1').lower() in ('1','true')
-_detector_supervisor=None
-BACKEND_RUNTIME_SHA256=runtime_fingerprint(BASE_DIR,'backend')
-EXPECTED_DETECTOR_RUNTIME_SHA256=runtime_fingerprint(LMHLD_DIR,'detector')
-
-
-def detector_identity_matches(identity):
-    return bool(identity and identity.get('service')=='kat-detector'
-                and identity.get('runtime_sha256')==EXPECTED_DETECTOR_RUNTIME_SHA256
-                and os.path.normcase(os.path.abspath(identity.get('runtime_root','')))==os.path.normcase(os.path.abspath(LMHLD_DIR)))
-
-
-def detector_port_active():
-    import socket
-    for host in ('127.0.0.1','::1'):
-        try:
-            with socket.create_connection((host,DETECTOR_PORT),timeout=.2):return True
-        except OSError:pass
-    return False
-
-
-def start_detector_service():
-    """启动滑坡检测服务子进程 (独立 GPU 环境)"""
-    global _detector_proc
-    if not (os.path.exists(DETECTOR_PY) and os.path.exists(DETECTOR_SERVICE)):
-        print("WARNING: 检测服务脚本不存在, 检测功能不可用")
-        return
-    # 先探测是否已有实例在跑 —— 原先无条件拉起, 在"重启后端但检测服务仍在"的
-    # 常见场景下会再起一个: Windows 允许 SO_REUSEADDR 同端口双绑定, 结果两个
-    # 检测服务同时占同一端口与显存(实测 2026-09-22), 请求落点还不确定。
-    try:
-        with urllib.request.urlopen(DETECTOR_URL + "/api/health", timeout=2) as r:
-            if r.status == 200:
-                identity=json.loads(r.read().decode())
-                if not detector_identity_matches(identity):
-                    print('WARNING: 已有检测服务的代码或知识版本不一致，请停止旧服务后重新启动')
-                    return
-                print("滑坡检测服务已在运行, 直接复用:", DETECTOR_URL)
-                return
-    except Exception:
-        pass
-    if detector_port_active():
-        print('WARNING: 检测端口已有监听但未通过健康检查，未额外启动检测进程')
-        return
-    try:
-        _detector_proc = subprocess.Popen(
-            [DETECTOR_PY, DETECTOR_SERVICE, str(DETECTOR_PORT)],
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        # 等待服务就绪 (最多 30s)
-        for _ in range(30):
-            try:
-                with urllib.request.urlopen(DETECTOR_URL + "/api/health", timeout=1) as r:
-                    if r.status == 200:
-                        if not detector_identity_matches(json.loads(r.read().decode())):
-                            print('WARNING: 检测服务来源不匹配，未报告启动成功')
-                            return
-                        print("滑坡检测服务已就绪:", DETECTOR_URL)
-                        return
-            except Exception:
-                time.sleep(1)
-        print("WARNING: 检测服务启动超时, 检测功能暂不可用")
-    except Exception as e:
-        print(f"WARNING: 检测服务启动失败: {e}")
-
-
-def detector_request(path, payload=None, method="POST"):
-    """Preserve detector validation errors and status codes through the HTTP proxy."""
-    if path != '/api/health':
-        identity=detector_request('/api/health',method='GET')
-        if identity is None:
-            return {'error':'检测服务不可用，请启动检测服务','status_code':503}
-        if not detector_identity_matches(identity):
-            return {'error':'检测服务代码或知识版本不一致，请停止旧服务后重新启动；未使用旧版本生成结果',
-                    'status_code':503,'inference_status':'runtime_version_mismatch'}
-    try:
-        if method == "GET":
-            req = DETECTOR_URL + path
-        else:
-            req = urllib.request.Request(DETECTOR_URL + path, data=json.dumps(payload).encode(),
-                                         headers={"Content-Type": "application/json"})
-        timeout=3 if path=='/api/health' else int(os.environ.get("KAT_PROXY_TIMEOUT", 600))
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            return json.loads(response.read().decode())
-    except urllib.error.HTTPError as exc:
-        try:
-            error = json.loads(exc.read().decode())
-        except Exception:
-            error = {"error": f"检测服务返回HTTP {exc.code}"}
-        error["status_code"] = exc.code
-        return error
-    except Exception as exc:
-        print(f"[proxy] 检测服务请求失败 {path}: {exc}")
-        return None
-
 
 # ── 调度约束协调器 (对标 Earth-Agent: 抑制"无关步骤") ──
 # 矿山监测任务不需要图像预处理链与选择题匹配, 直接排除
@@ -1240,6 +1246,82 @@ def compare_proxy():
     return jsonify(result), result.get("status_code", 503) if "error" in result else 200
 
 
+@app.route('/api/monitor_compare', methods=['POST'])
+def monitor_compare():
+    """Opt-in two-date monitoring with at most one native-grid revisit."""
+    from monitoring.active_detection import select_active_revisit
+    from monitoring.paired_replan import run_paired_replan, select_revisit_by_added_pixels
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': '请求必须为 JSON 对象'}), 400
+    policy = data.get('policy', 'rules')
+    if policy not in ('rules', 'agents', 'active_rules', 'active_agents'):
+        return jsonify({'error': 'policy 只支持 rules、agents、active_rules 或 active_agents'}), 400
+    active = policy in ('active_rules', 'active_agents')
+    cloud = policy in ('agents', 'active_agents')
+    if cloud and LOCAL_FACTS_ONLY:
+        return jsonify({'error': '本地事实模式请选择本地规则或本地主动检测'}), 409
+    backups = data.get('backup_images_t2', [])
+    if not isinstance(backups, list) or len(backups) > 12:
+        return jsonify({'error': 'backup_images_t2 必须是最多12项的备选影像列表'}), 400
+    window = data.get('t2_window')
+    try:
+        first, second, *alternates = [base64.b64decode(value, validate=True)
+                                     for value in [data.get('image_t1', ''), data.get('image_t2', ''), *backups]]
+        if not all((first, second, *alternates)):
+            raise ValueError('缺少影像输入')
+        if window is not None:
+            if not isinstance(window, list) or len(window) != 2:
+                raise ValueError('日期范围需包含两个端点')
+            window = tuple(date.fromisoformat(day) for day in window)
+            if window[0] > window[1]:
+                raise ValueError('日期范围顺序无效')
+    except (TypeError, ValueError):
+        return jsonify({'error': '请提供有效的两期及备选Base64影像，并用ISO日期设置可选时间范围'}), 400
+
+    def tool(endpoint, payload):
+        reply = detector_request(endpoint, payload)
+        if reply is None:
+            return 503, {'error': '检测服务不可用', 'inference_status': 'detector_unavailable'}
+        return (reply.get('status_code', 503) if 'error' in reply else 200), reply
+
+    agent_decisions = []
+
+    def choose(stage, options, fallback=None):
+        try:
+            from monitoring.agent_policy import live_decision
+            result = live_decision(stage, options)
+        except (ImportError, ValueError, RuntimeError, OSError):
+            result = {'status': 'blocked', 'reason': 'agent_unavailable'}
+        receipt = {**result, 'stage': stage}
+        agent_decisions.append(receipt)
+        if result['status'] == 'complete':
+            return result['action']
+        if fallback is not None:
+            receipt['fallback_action'] = fallback(options)
+            return receipt['fallback_action']
+        raise RuntimeError('Monitoring agent did not produce an accepted action')
+
+    select_pair = select_region = None
+    if policy == 'active_agents':
+        def best_coverage(options):
+            return max(options, key=lambda item: item['common_valid_ratio'])['id']
+
+        select_pair = lambda options: choose('pair', options, best_coverage)
+        select_region = lambda options: choose('active_revisit', options, select_active_revisit)
+    elif cloud:
+        select_pair = lambda options: choose('pair', options)
+        select_region = lambda options: choose('revisit', options)
+    default_revisit = select_active_revisit if active else select_revisit_by_added_pixels
+    result = run_paired_replan(tool, first, second, alternates, t2_window=window,
+                               select_t2=select_pair, include_previews=True,
+                               select_revisit=select_region or default_revisit, active_search=active)
+    result['agent_decisions'] = agent_decisions
+    status = {'complete': 200, 'needs_data': 422, 'blocked': 422}.get(result['status'], 503)
+    return jsonify(result), status
+
+
 def run_pipeline_compare(b64_t1, b64_t2, model_tag="mine", registration="auto", channel_order="auto", case_id=None):
     """
     多期影像变化趋势全链路: 变化检测 → 问题构造+RAG → 多智能体评估 → 趋势报告
@@ -1724,7 +1806,10 @@ if __name__ == "__main__":
     # —— 实测已发生一次(19:47 编辑评测脚本 → 后端再未恢复)。
     # 需要热重载时: set KAT_DEBUG=1
     debug = os.environ.get("KAT_DEBUG", "0").strip() in ("1", "true", "True")
-    start_detector_service()  # 拉起 GPU 滑坡检测服务
+    if not wait_for_detector() and os.environ.get("KAT_REQUIRE_CUDA") == "1":
+        if _detector_proc is not None and _detector_proc.poll() is None:
+            _detector_proc.terminate()
+        raise SystemExit("检测服务未通过启动检查，请查看检测日志。")
     if AUTO_RECOVER_DETECTOR and not debug:
         from detector_supervision import DetectorSupervisor
         _detector_supervisor=DetectorSupervisor(lambda:_detector_proc,start_detector_service,detector_port_active)

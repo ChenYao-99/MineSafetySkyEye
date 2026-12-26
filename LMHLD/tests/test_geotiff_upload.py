@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 import rasterio
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from rasterio.enums import ColorInterp
@@ -45,7 +46,7 @@ class GeoTIFFContracts(unittest.TestCase):
         self.x[0,4:20,4:20]=200; self.x[:,:,32:]=0; self.b64=tiff_data(self.x,calibration='linear')
 
     def test_true_native_four_bands_are_not_decoded_as_grayscale(self):
-        path=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
+        path=ROOT / 'datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif'
         image,meta=decode_upload(base64.b64encode(path.read_bytes()).decode(),'AUTO')
         with rasterio.open(path) as src: expected=src.read().transpose(1,2,0).astype(np.float32)
         np.testing.assert_array_equal(image,expected)
@@ -124,7 +125,7 @@ class GeoTIFFContracts(unittest.TestCase):
         self.assertEqual(response.get_json()['band_meta']['nir_source'],'measured')
         self.assertFalse(response.get_json()['quant']['ndvi']['available'])
         self.assertNotIn('mean',response.get_json()['quant']['ndvi'])
-        path=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/Xinjing/post_BGRN_10m.tif')
+        path=ROOT / 'datasets/mine_benchmark_20261002/development/Xinjing/post_BGRN_10m.tif'
         image,meta=decode_upload(base64.b64encode(path.read_bytes()).decode(),'AUTO')
         self.assertEqual(meta['radiometry_status'],'verified_local_product_XML')
         self.assertEqual(meta['spectral_offsets'],[-.1]*4)
@@ -170,7 +171,7 @@ class GeoTIFFContracts(unittest.TestCase):
         self.assertNotIn('risk_level',r.get_json())
 
     def test_reserved_original_and_quality_derivative_cannot_be_opened_by_upload(self):
-        root=Path('D:/LMHLD/datasets/mine_benchmark_20261002/reserved_candidates/US_BC2021')
+        root=ROOT / 'datasets/mine_benchmark_20261002/reserved_candidates/US_BC2021'
         for file in (root/'post_BGRN_10m.tif',root/'quality_audit/post_BGRN_calibrated_tags.tif'):
             image=base64.b64encode(file.read_bytes()).decode()
             with patch.object(service,'_load_upload_detector',side_effect=AssertionError('reserved data must not load a model')):
@@ -186,7 +187,7 @@ class GeoTIFFContracts(unittest.TestCase):
 
     def test_old_xinjing_raw_role_does_not_override_development_registry(self):
         from protected_inputs import input_split
-        path=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/Xinjing/post_BGRN_10m.tif')
+        path=ROOT / 'datasets/mine_benchmark_20261002/development/Xinjing/post_BGRN_10m.tif'
         _,meta=decode_upload(base64.b64encode(path.read_bytes()).decode(),'AUTO')
         self.assertFalse(input_split(meta)['reserved'])
 

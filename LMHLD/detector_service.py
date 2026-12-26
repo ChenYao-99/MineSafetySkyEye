@@ -10,6 +10,9 @@ API:
   GET  /api/regions             → 可用数据集区域列表
   POST /api/detect              → {region, num} 数据集模式检测
   POST /api/detect_upload       → {image} base64 上传影像检测 (滑窗)
+  POST /api/inspect_compare      → 双期输入质量检查，不加载权重
+  POST /api/compare              → 双期检测，offer_revisit + offer_active_search 可选补搜候选
+  POST /api/revisit_compare      → 局部复测，active_search 返回原生坐标内的实际新增掩膜
 
 用法: python detector_service.py [port]
 """
@@ -26,6 +29,9 @@ from functools import wraps
 import numpy as np
 import cv2
 import torch
+if __name__ == "__main__" and os.environ.get("KAT_REQUIRE_CUDA") == "1" and not torch.cuda.is_available():
+    raise SystemExit("Detector deployment requires an available CUDA device.")
+
 from flask import Flask, request, jsonify, g
 from local_access import install_local_access
 
@@ -37,6 +43,9 @@ from model_registry import ModelRegistry, ModelArtifactError
 from mine_work_context import annotate_known_work
 from input_quality import InputQualityError, inspect_quality, require_usable_input, prepare_inference_context
 from protected_inputs import input_split
+from paired_revisit import (REVISIT_WINDOW_SIZE, added_regions, box_slice, decode_outside_change_mask,
+                            observed_change, propose_active_windows, propose_windows, revisit_context,
+                            window_counts)
 from geo_tools import compute_spectral_index, compute_region_stats, compare_periods
 from upload_utils import decode_upload, detection_options, align_periods,period_chronology
 from raster_upload import public_band_meta,observed_mask,resolve_mpp,calibrated_spectral_image
@@ -748,6 +757,12 @@ def _classify_changes(mask1, mask2, valid_mask=None):
             "removed": removed, "stats": stats}
 
 
+def _added_pixel_preview(detector, rgb, mask1, mask2, valid):
+    observed = valid.astype(bool)
+    return _encode_img(detector.overlay(np.where(observed[..., None], rgb, 0),
+                                        observed & (mask2 > 0) & (mask1 == 0)))
+
+
 def _overlay_classified(rgb, change):
     """分类结果 → 彩色标注图"""
     out = rgb.astype(np.float32).copy()
@@ -835,64 +850,138 @@ def _change_instances(mask1, mask2, max_regions=MAX_REGIONS_LITE):
     }
 
 
-@app.route("/api/compare", methods=["POST"])
-@exclusive_inference
-def compare():
-    data = request.get_json(silent=True) or {}
-    try:
-        opts = detection_options(data)
-        if opts["model_tag"] not in UPLOAD_MODELS:
-            raise ValueError("未知检测模型")
-        if opts['analysis_grid']!='native':raise ValueError('参考尺度模式目前用于单期分析；两期影像请先统一到相同的已核验格网')
-        if opts["model_tag"] == "rgb_guarded" and opts["nir_synth"]:
-            raise ValueError("RGB联合适配验证版未校准合成NIR输入")
-        img1, meta1 = _prepare_upload(data.get("image_t1", ""), opts["channel_order"], True)
-        img2, meta2 = _prepare_upload(data.get("image_t2", ""), opts["channel_order"], True)
-        quality1 = require_usable_input(img1,meta1)
-        quality2 = require_usable_input(img2,meta2)
-        chronology=period_chronology(meta1,meta2,np.array_equal(img1,img2))
-        g1,g2=meta1.get('georeference'),meta2.get('georeference')
-        if g1 and g2:
-            if g1['crs']!=g2['crs'] or not np.allclose(g1['transform'],g2['transform'],rtol=0,atol=1e-6):
-                raise ValueError('两期GeoTIFF坐标参考或格网不一致，请先统一投影、分辨率和范围')
-        valid1=observed_mask(meta1,img1.shape[:2]); valid2=observed_mask(meta2,img2.shape[:2])
-        registration_mode=data.get('registration','auto')
-        same_raster_grid=bool(g1 and g2)
-        if same_raster_grid and registration_mode=='auto':
-            registration_mode='prealigned'
-        img1, valid, registration = align_periods(img1, img2, registration_mode)
-        if same_raster_grid:
-            registration['basis']='same_uploaded_raster_grid'
-            registration['independent_ground_accuracy_verified']=False
-            registration['note']='按两期文件相同投影与格网对比，保留原始观测；地理标签不代表地面定位精度已独立核验'
-        if registration.get('transform'):
-            matrix=np.array(registration['transform'],np.float32)
-            valid1=cv2.warpAffine(valid1.astype(np.float32),matrix,(img2.shape[1],img2.shape[0]),
-                                  flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)>.999999
-        valid=(valid.astype(bool)&valid1&valid2).astype(np.uint8)
-        if float(valid.mean())<.6: raise ValueError('两期实际共同有效观测不足60%，无法可靠比较')
-        common_quality={}
-        for epoch,image,meta in (('t1',img1,meta1),('t2',img2,meta2)):
-            # Source texture hidden by the other epoch is not comparable evidence.
-            try:
-                quality=require_usable_input(image,{**meta,'_valid_mask':valid},valid)
-            except InputQualityError as exc:
-                exc.quality.update(analysis_scope='common_valid_pixels',epoch=epoch)
-                raise
-            quality.update(analysis_scope='common_valid_pixels',epoch=epoch)
-            common_quality[epoch]=quality
-        registration['valid_ratio']=round(float(valid.mean()),4)
-        registration['nodata_excluded']=bool(meta1.get('nodata_pixels',0) or meta2.get('nodata_pixels',0))
-        registration['raster_grids_checked']=bool(g1 and g2)
-        registration['chronology']=chronology
-    except InputQualityError:
-        raise
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+MIN_COMMON_OBSERVATION = 0.6
+
+
+class InsufficientPairObservation(ValueError):
+    def __init__(self, observation):
+        super().__init__('两期实际共同有效观测不足60%，无法可靠比较')
+        self.observation = observation
+
+
+def _read_compare_inputs(data):
+    opts = detection_options(data)
+    if opts['model_tag'] not in UPLOAD_MODELS:
+        raise ValueError('未知检测模型')
+    if opts['analysis_grid'] != 'native':
+        raise ValueError('参考尺度模式目前用于单期分析；两期影像请先统一到相同的已核验格网')
+    if opts['model_tag'] == 'rgb_guarded' and opts['nir_synth']:
+        raise ValueError('RGB联合适配验证版未校准合成NIR输入')
+    img1, meta1 = _prepare_upload(data.get('image_t1', ''), opts['channel_order'], True)
+    img2, meta2 = _prepare_upload(data.get('image_t2', ''), opts['channel_order'], True)
+    return opts, img1, meta1, img2, meta2
+
+
+def _pair_observation(meta1, meta2, registration, valid):
+    grid = meta2.get('georeference') if registration['raster_grids_checked'] else None
+    count = int(valid.sum())
+    return {
+        'common_valid_pixels': count, 'scope_pixels': int(valid.size),
+        'common_valid_ratio': count / valid.size, 'minimum_common_valid_ratio': MIN_COMMON_OBSERVATION,
+        'grid': {'crs': grid['crs'], 'transform': grid['transform'],
+                 'width': valid.shape[1], 'height': valid.shape[0]} if grid else None,
+        'chronology': registration['chronology'],
+        'inputs': {epoch: {'sha256': meta.get('input_sha256'), 'nir_source': meta.get('nir_source'),
+                           'acquisition_datetime': meta.get('acquisition_datetime')}
+                   for epoch, meta in (('t1', meta1), ('t2', meta2))},
+    }
+
+
+def _prepare_compare_observations(img1, meta1, img2, meta2, registration_mode):
+    quality1 = require_usable_input(img1, meta1)
+    quality2 = require_usable_input(img2, meta2)
+    chronology = period_chronology(meta1, meta2, np.array_equal(img1, img2))
+    g1, g2 = meta1.get('georeference'), meta2.get('georeference')
+    same_raster_grid = bool(g1 and g2)
+    if same_raster_grid:
+        if g1['crs'] != g2['crs'] or not np.allclose(g1['transform'], g2['transform'], rtol=0, atol=1e-6):
+            raise ValueError('两期GeoTIFF坐标参考或格网不一致，请先统一投影、分辨率和范围')
+        if registration_mode == 'auto':
+            registration_mode = 'prealigned'
+    valid1 = observed_mask(meta1, img1.shape[:2])
+    valid2 = observed_mask(meta2, img2.shape[:2])
+    img1, valid, registration = align_periods(img1, img2, registration_mode)
+    if same_raster_grid:
+        registration['basis'] = 'same_uploaded_raster_grid'
+        registration['independent_ground_accuracy_verified'] = False
+        registration['note'] = '按两期文件相同投影与格网对比，保留原始观测；地理标签不代表地面定位精度已独立核验'
+    if registration.get('transform'):
+        matrix = np.array(registration['transform'], np.float32)
+        valid1 = cv2.warpAffine(valid1.astype(np.float32), matrix, (img2.shape[1], img2.shape[0]),
+                                flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) > .999999
+    valid = (valid.astype(bool) & valid1 & valid2).astype(np.uint8)
+    ratio = float(valid.mean())
+    registration['valid_ratio'] = round(ratio, 4)
+    registration['nodata_excluded'] = bool(meta1.get('nodata_pixels', 0) or meta2.get('nodata_pixels', 0))
+    registration['raster_grids_checked'] = same_raster_grid
+    registration['chronology'] = chronology
+    if ratio < MIN_COMMON_OBSERVATION:
+        raise InsufficientPairObservation(_pair_observation(meta1, meta2, registration, valid))
+    common_quality = {}
+    for epoch, image, meta in (('t1', img1, meta1), ('t2', img2, meta2)):
+        # Source texture hidden by the other epoch is not comparable evidence.
+        try:
+            quality = require_usable_input(image, {**meta, '_valid_mask': valid}, valid)
+        except InputQualityError as exc:
+            exc.quality.update(analysis_scope='common_valid_pixels', epoch=epoch)
+            raise
+        quality.update(analysis_scope='common_valid_pixels', epoch=epoch)
+        common_quality[epoch] = quality
+    return img1, valid, registration, quality1, quality2, common_quality
+
+
+def _reserved_pair_response(meta1, meta2):
     for meta in (meta1,meta2):
         split=input_split(meta)
         if split['reserved']:
             return jsonify({'error':'保留测试影像禁止用于日常两期检测','inference_status':'reserved_test_protected','case_id':split['case_id']}),409
+    return None
+
+
+@app.route('/api/inspect_compare', methods=['POST'])
+@exclusive_inference
+def inspect_compare():
+    data = request.get_json(silent=True) or {}
+    try:
+        _, img1, meta1, img2, meta2 = _read_compare_inputs(data)
+        reserved = _reserved_pair_response(meta1, meta2)
+        if reserved is not None:
+            return reserved
+        _, valid, registration, _, _, _ = _prepare_compare_observations(
+            img1, meta1, img2, meta2, data.get('registration', 'auto'))
+    except InsufficientPairObservation as exc:
+        return jsonify({'error': str(exc), 'status': 'insufficient_common_observation',
+                        'observation': exc.observation}), 400
+    except InputQualityError:
+        raise
+    except ValueError as exc:
+        return jsonify({'error': str(exc), 'status': 'invalid_pair'}), 400
+    return jsonify({'status': 'ready', 'observation': _pair_observation(meta1, meta2, registration, valid)})
+
+
+@app.route("/api/compare", methods=["POST"])
+@exclusive_inference
+def compare():
+    data = request.get_json(silent=True) or {}
+    active = data.get('offer_active_search') is True
+    try:
+        opts, img1, meta1, img2, meta2 = _read_compare_inputs(data)
+        if active and (data.get('offer_revisit') is not True or opts['model_tag'] != 'mine'
+                       or opts['nir_synth'] or opts['instance_tau']):
+            raise ValueError('主动补搜需要开启复测候选并使用固定矿区模型配置')
+        img1, valid, registration, quality1, quality2, common_quality = _prepare_compare_observations(
+            img1, meta1, img2, meta2, data.get('registration', 'auto'))
+        comparable = (registration['raster_grids_checked']
+                      and registration['chronology']['status'] == 'provided_order_checked')
+        if active and not comparable:
+            raise ValueError('主动补搜要求同一原生格网、且两期有明确的采集顺序')
+    except InputQualityError:
+        raise
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    reserved = _reserved_pair_response(meta1, meta2)
+    if reserved is not None:
+        return reserved
     loaded = _load_upload_detector(opts["model_tag"])
     if loaded is None:
         return jsonify({"error": "所选检测模型的权重不可用"}), 503
@@ -918,10 +1007,25 @@ def compare():
         masks.append(mask * valid)
     mask1, mask2 = masks
     change = _classify_changes(mask1, mask2, valid)
-    n_valid = int(valid.sum())
-    st = change["stats"]
+    instances = _change_instances(mask1, mask2)
     rgb1=upload_det.to_rgb(img1)
     rgb2=_raster_rgb(img2,meta2) if meta2.get('format') in ('GeoTIFF','TIFF') else upload_det.to_rgb(img2)
+    revisit = {}
+    if data.get('offer_revisit') is True and opts['model_tag'] == 'mine' and not synth and not opts['instance_tau']:
+        options = []
+        if comparable:
+            if active:
+                options, revisit['active_search'] = propose_active_windows(
+                    instances['instances'], mask1, mask2, valid, img1, img2, MIN_COMMON_OBSERVATION)
+            else:
+                options = propose_windows(instances['instances'], mask1, mask2, valid, MIN_COMMON_OBSERVATION)
+            if data.get('revisit_previews') is True:
+                for option in options:
+                    scope = box_slice(option['window'])
+                    option['added_preview_b64'] = _added_pixel_preview(
+                        upload_det, rgb2[scope], mask1[scope], mask2[scope], valid[scope])
+        revisit['revisit_options'] = options
+    st = change["stats"]
     quant = {"ndvi_t1": _upload_spectral_index(calibrated_spectral_image(img1,meta1)[valid > 0][:, None, :], meta1, "ndvi"),
              "ndvi_t2": _upload_spectral_index(calibrated_spectral_image(img2,meta2)[valid > 0][:, None, :], meta2, "ndvi")}
     return jsonify({"quant": quant, "band_meta": {"t1": public_band_meta(meta1), "t2": public_band_meta(meta2)},
@@ -933,8 +1037,72 @@ def compare():
                     "t2_overlay_b64": _encode_img(upload_det.overlay(rgb2, mask2)),
                     "t2_rgb_b64": _encode_img(rgb2),
                     "change_overlay_b64": _encode_img(_overlay_classified(rgb2, change)),
-                    "stats": st, "change_instances": _change_instances(mask1, mask2),
-                    "size": list(img2.shape[:2])})
+                    "stats": st, "change_instances": instances,
+                    "size": list(img2.shape[:2]), **revisit})
+
+
+@app.route('/api/revisit_compare', methods=['POST'])
+@exclusive_inference
+def revisit_compare():
+    """Repeat actual inference in one native-grid window at a different scale."""
+    data = request.get_json(silent=True) or {}
+    active = data.get('active_search') is True
+    observed = outside = None
+    try:
+        opts, img1, meta1, img2, meta2 = _read_compare_inputs(data)
+        if opts['model_tag'] != 'mine' or opts['nir_synth'] or opts['instance_tau']:
+            raise ValueError('局部复测要求固定的矿区模型配置')
+        reserved = _reserved_pair_response(meta1, meta2)
+        if reserved is not None:
+            return reserved
+        img1, valid, registration, _, _, _ = _prepare_compare_observations(
+            img1, meta1, img2, meta2, data.get('registration', 'auto'))
+        if not registration['raster_grids_checked'] or registration['chronology']['status'] != 'provided_order_checked':
+            raise ValueError('局部复测要求格网一致且时相明确')
+        window = data.get('window')
+        context, interior = revisit_context(window, valid.shape)
+        scope, halo = box_slice(window), box_slice(context)
+        if min(valid[scope].mean(), valid[halo].mean()) < MIN_COMMON_OBSERVATION:
+            raise ValueError('局部复测范围或上下文的共同观测不足')
+        for image, meta in ((img1, meta1), (img2, meta2)):
+            require_usable_input(image[scope], {**meta, '_valid_mask': valid[scope]})
+        if active:
+            _, changed, audit = observed_change(img1, img2, valid)
+            observed = None if changed is None else changed[scope]
+        if 'outside_change_mask' in data:
+            outside = decode_outside_change_mask(data['outside_change_mask'], observed)
+    except InputQualityError:
+        raise
+    except ValueError as exc:
+        return jsonify({'error': str(exc), 'inference_status': 'revisit_not_admissible'}), 400
+
+    loaded = _load_upload_detector('mine')
+    if loaded is None:
+        return jsonify({'error': '所选检测模型的权重不可用'}), 503
+    detector, patch_norm, input_scale = loaded
+    masks = []
+    for image in (img1, img2):
+        prepared, _ = prepare_inference_context(image[halo], valid[halo])
+        prob = detector.detect_image(prepared * input_scale, patch_norm=patch_norm,
+                                     window_size=REVISIT_WINDOW_SIZE, stride=REVISIT_WINDOW_SIZE//2,
+                                     max_batch=opts['max_batch'])
+        if prob.shape != prepared.shape[:2] or not np.isfinite(prob).all():
+            raise ModelNumericalError('复测概率格网异常，未生成复测结果')
+        masks.append(prob[interior] >= detector.threshold)
+    observation = _pair_observation(meta1, meta2, registration, valid)
+    reply = {'status': 'completed', 'window': window, 'context_window': context,
+             'window_size': REVISIT_WINDOW_SIZE, 'stats': window_counts(*masks, valid[scope]),
+             'observation': observation, 'model_info': _upload_model_info('mine', detector, patch_norm)}
+    if active:
+        regions, truncated = added_regions(*masks, valid[scope], observed, window, observation['grid'], outside)
+        reply.update(active_search=audit, added_regions=regions, added_regions_truncated=truncated,
+                     added_regions_crs=observation['grid']['crs'],
+                     outside_change_mask_validated=outside is not None,
+                     outside_change_pixels=int(outside.sum()) if outside is not None else 0)
+    if data.get('revisit_previews') is True:
+        rgb = _raster_rgb(img2, meta2) if meta2.get('format') in ('GeoTIFF', 'TIFF') else detector.to_rgb(img2)
+        reply['added_preview_b64'] = _added_pixel_preview(detector, rgb[scope], *masks, valid[scope])
+    return jsonify(reply)
 
 
 @app.errorhandler(ModelNumericalError)

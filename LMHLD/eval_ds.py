@@ -33,8 +33,9 @@ from detector import LandslideDetector
 from train_prior import compute_prior_map
 
 DATA_ROOT = r"F:\LMHLD\LMHLD_dataset_different_patch_sizes"
-MODELS_ROOT = r"D:\LMHLD\models_prior"
-OUT_ROOT = r"D:\LMHLD\experiments\ds_fusion"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MODELS_ROOT = os.path.join(ROOT, "models_prior")
+OUT_ROOT = os.path.join(ROOT, "experiments", "ds_fusion")
 REGION = "Hokkaido_Japan_128"
 SMALL, MID = 25, 100
 UNCERTAINTY = 0.05   # 每证据的固有不确定度 m(Θ)

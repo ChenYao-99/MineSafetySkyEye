@@ -3,10 +3,10 @@ from pathlib import Path
 from unittest.mock import patch
 import base64, copy, hashlib, json, sys
 from tempfile import TemporaryDirectory
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import backend as service
 from case_archive import CaseArchive
-SOURCE=Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005')
+SOURCE=(ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005')
 OUT=ROOT/'cache'/'review_task_bank_replay'
 
 def run():

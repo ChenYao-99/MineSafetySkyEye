@@ -2,11 +2,13 @@
 import base64,copy,json,sys,unittest
 from pathlib import Path
 from unittest.mock import patch
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import backend as service
 from archive_test_support import isolate_archive
 from review_handoff import build_review_record
 
+@unittest.skipUnless((ROOT / 'cache/competition_readiness_20261005/real_detection.json').is_file(),
+                     'Requires local evaluation fixtures: cache/competition_readiness_20261005/real_detection.json')
 class ReviewHandoffTests(unittest.TestCase):
     def setUp(self):
         isolate_archive(self,service)
@@ -54,8 +56,10 @@ class ReviewHandoffTests(unittest.TestCase):
         self.assertTrue(r['review_items_truncated']);self.assertIn('CONFLICT_SUPPORT_UNKNOWN',{x['code'] for x in r['pending_checks']})
         self.assertTrue(all(x['review_status']=='not_reviewed' for x in r['review_items']))
 
+    @unittest.skipUnless((ROOT / '../LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').is_file(),
+                         'Requires local evaluation fixtures: ../LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json')
     def test_real_pair_geometry_preserves_epoch_ids_and_both_truncation_paths(self):
-        bank=json.loads(Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
+        bank=json.loads((ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
         d=copy.deepcopy(next(t['detection'] for t in bank['tasks'] if t['id']=='LasCruces_pair'))
         self.result['region']='compare';self.result['detection']=d
         record=service.cache_report(self.result)['review_handoff']

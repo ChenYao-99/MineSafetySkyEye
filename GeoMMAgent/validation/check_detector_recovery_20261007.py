@@ -21,13 +21,13 @@ def main():
     assert not archive.exists(),'Acceptance already ran;do not replace its records'
     assert not any(c.status=='LISTEN' and c.laddr.port in [BACKEND_PORT,DETECTOR_PORT] for c in psutil.net_connections(kind='tcp'))
     env=os.environ.copy();env.update(KAT_CASE_ARCHIVE_PATH=str(archive),PYTHONIOENCODING='utf-8',KAT_AUTO_RECOVER_DETECTOR='1' if AUTOMATIC else '0')
-    command=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'start_demo.ps1'),
+    command=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/start_demo.ps1'),
         '-NoBrowser','-LocalFactsOnly','-BackendPort',str(BACKEND_PORT),'-DetectorPort',str(DETECTOR_PORT)]
     def launch(environment,label):
         with (OUT/(label+'.log')).open('wb') as log:
             return subprocess.run(command,env=environment,stdout=log,stderr=subprocess.STDOUT,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW).returncode
     def health():return session.get(BASE+'/api/health',timeout=10).json()
-    image=base64.b64encode(Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif').read_bytes()).decode()
+    image=base64.b64encode((ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif').read_bytes()).decode()
     def task():
         response=session.post(BASE+'/api/pipeline_upload',json={'image':image,'model_tag':'mine'},timeout=180)
         assert response.status_code==200,response.status_code
@@ -36,8 +36,10 @@ def main():
     try:
         assert launch(env,'startup')==0
         original=health();first=task();det=session.get(DET+'/api/health',timeout=10).json()
-        process=psutil.Process(det['runtime_pid']);commandline=' '.join(process.cmdline()).lower().replace('\\','/')
-        assert 'd:/lmhld/detector_service.py' in commandline and det['runtime_root']=='D:\\LMHLD'
+        process=psutil.Process(det['runtime_pid'])
+        detector_root=ROOT.with_name('LMHLD')
+        assert Path(det['runtime_root']).resolve()==detector_root
+        assert any(Path(arg)==detector_root/'detector_service.py' for arg in process.cmdline())
         process.kill();process.wait(timeout=15)
         if OCCUPIED:
             from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
@@ -97,7 +99,7 @@ def main():
         print('PASS stopped detector→'+('automatic ownedchild recovery' if AUTOMATIC else 'normal launcher recovery')+'→real GPU task;old records retained;archive mismatch refused',flush=True)
     finally:
         if fake:fake.shutdown();fake.server_close()
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'stop_demo.ps1'),
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/stop_demo.ps1'),
             '-BackendPort',str(BACKEND_PORT),'-DetectorPort',str(DETECTOR_PORT)],capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
 
 

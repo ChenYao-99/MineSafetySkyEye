@@ -1,10 +1,11 @@
 // Actual WebView2 desktop acceptance; only local facts and observed development data.
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const root='D:/GeoMMAgent';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..').replaceAll('\\','/');
 const output=process.env.KAT_DESKTOP_ACCEPTANCE_DIR || root+'/cache/desktop_acceptance_20261018';
 const base=process.env.KAT_DESKTOP_TEST_URL || 'http://127.0.0.1:5120';
 const debug=process.env.KAT_DESKTOP_DEBUG_URL || 'http://127.0.0.1:9228';
@@ -12,7 +13,7 @@ const port=new URL(base).port;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 await fs.mkdir(output,{recursive:true});
 const protectedBefore={};
-for(const name of ['kat_demo.html','矿安天眼_前端演示(后端版).html','start_demo.ps1','requirements.txt','backend.py']){
+for(const name of ['kat_demo.html','矿安天眼_前端演示(后端版).html','deployment/launchers/start_demo.ps1','requirements.txt','backend.py']){
   protectedBefore[name]=crypto.createHash('sha256').update(await fs.readFile(path.join(root,name))).digest('hex');
 }
 let target;
@@ -97,7 +98,7 @@ try {
   result.checks.original_web_page_served_unchanged=true;
   await value("window.desktopTestAlerts=[];window.alert=message=>desktopTestAlerts.push(String(message));checkHealth()");
   assert.equal((await(await fetch(base+'/api/health')).json()).reporting_mode,'local_facts_only');
-  const source='D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/';
+  const source=fileURLToPath(new URL('../../LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/', import.meta.url));
   await files('#mineFile',source+'post_BGRN_10m.tif');
   await until("lastMeta && lastMeta.meters_per_pixel===10 && roiImg!==null");
   result.checks.real_geotiff_file_input_and_preview=true;

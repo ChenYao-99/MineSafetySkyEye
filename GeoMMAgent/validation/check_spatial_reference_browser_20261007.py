@@ -35,7 +35,7 @@ def main():
     session=requests.Session();session.trust_env=False
     try:
         with (UI/'startup.log').open('wb') as log:
-            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'start_demo.ps1'),
+            result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/start_demo.ps1'),
                 '-NoBrowser','-LocalFactsOnly','-BackendPort','5190','-DetectorPort','5191'],
                 env=env,stdout=log,stderr=subprocess.STDOUT,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
         assert result.returncode==0,'See startup.log'
@@ -79,7 +79,7 @@ def main():
                     try:process.kill()
                     except psutil.NoSuchProcess:pass
             except psutil.NoSuchProcess:pass
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'stop_demo.ps1'),
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/stop_demo.ps1'),
             '-BackendPort','5190','-DetectorPort','5191'],env=env,capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
 
 

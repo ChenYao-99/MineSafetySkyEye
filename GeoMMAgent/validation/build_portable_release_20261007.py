@@ -8,7 +8,7 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-ML = Path('D:/LMHLD')
+ML = ROOT.with_name('LMHLD')
 OUT = ROOT / 'cache/portable_task_acceptance_20261007'
 RELEASE = OUT / '迁移验收 空格'
 
@@ -26,15 +26,19 @@ def build(destination=None):
     sys.path.insert(0, str(ROOT / 'validation'))
     from build_isolated_release_20261006 import copy_runtime
     agent, detector = RELEASE / 'GeoMMAgent', RELEASE / 'LMHLD'
-    copy_runtime(ROOT, agent, ['backend.py', 'coordinator', 'configs', 'exec_agents', 'toolkit', 'geomm_mcp',
+    copy_runtime(ROOT, agent, ['backend.py', 'coordinator', 'configs', 'exec_agents', 'toolkit', 'geomm_mcp', 'monitoring',
                               'server_runtime.py', 'case_archive.py', 'runtime_identity.py'])
-    copy_runtime(ML, detector, ['detector_service.py', 'knowledge_base.py', 'geo_tools.py',
+    copy_runtime(ML, detector, ['detector_service.py', 'paired_revisit.py', 'knowledge_base.py', 'geo_tools.py',
                               'server_runtime.py', 'runtime_identity.py'])
     for name in ['knowledge_sources.json', 'knowledge_chunks.json', 'model_registry.json']:
         shutil.copy2(ML / name, detector / name)
-    for name in ['矿安天眼_前端演示(后端版).html', 'kat_demo.html', 'start_demo.ps1', 'stop_demo.ps1', 'LICENSE', 'NOTICE']:
+    for name in ['矿安天眼_前端演示(后端版).html', 'kat_demo.html', 'LICENSE', 'NOTICE']:
         shutil.copy2(ROOT / name, agent / name)
     (agent/'deployment').mkdir(exist_ok=True)
+    launchers = Path('deployment/launchers')
+    (agent / launchers).mkdir(exist_ok=True)
+    for name in ['start_demo.ps1', 'stop_demo.ps1']:
+        shutil.copy2(ROOT / launchers / name, agent / launchers / name)
     for name in ['doctor.py','restore_archive.py']:
         shutil.copy2(ROOT/'deployment'/name,agent/'deployment'/name)
     shutil.copy2(ROOT/'archive_recovery.py',agent/'archive_recovery.py')

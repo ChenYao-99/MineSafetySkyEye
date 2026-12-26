@@ -1,6 +1,6 @@
 // Execute the actual page with deliberately delayed and reordered responses.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync('D:/GeoMMAgent/矿安天眼_前端演示(后端版).html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+const source=fs.readFileSync(require('node:path').join(__dirname, '..', '矿安天眼_前端演示(后端版).html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 function deferred(){let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j});return {promise,resolve,reject};}
 function harness(){
@@ -85,6 +85,80 @@ test('changing T2 invalidates in-flight paired detection',async()=>{
   const task=h.run('runCompare()');await tick();h.el('cmpT2').files=[{name:'new.png'}];await h.el('cmpT2').fire('change');
   h.give(0,pair);await task;assert.equal(h.run('cmpImages.t1'),null);
   assert.equal(h.el('cmpReportBtn').style.display,'none');assert.ok(!h.el('cmpResult').innerHTML.includes('CHANGE'));
+});
+test('monitoring mode submits the selected backups and displays both review previews',async()=>{
+  const h=harness();h.el('cmpT1').files=[{name:'t1.tif',bytes:'VDE='}];h.el('cmpT2').files=[{name:'t2.tif',bytes:'VDI='}];
+  h.el('cmpPolicy').value='agents';await h.el('cmpPolicy').fire('change');
+  h.el('cmpBackups').files=[{name:'backup.tif',bytes:'QUxU'}];
+  const task=h.run('runCompare()');await tick();
+  assert.ok(h.calls[0].url.endsWith('/monitor_compare'));
+  assert.deepEqual(h.calls[0].body,{image_t1:'VDE=',image_t2:'VDI=',backup_images_t2:['QUxU'],policy:'agents'});
+  h.give(0,{status:'complete',trace:[{tool:'inspect_compare',observation:{common_valid_ratio:.5}},
+    {role:'detection_planner',selected_t2:'backup_t2_1'}],comparison:{observation:{common_valid_ratio:1}},
+    agent_decisions:[{stage:'pair',status:'complete',action:'backup_t2_1'},{stage:'revisit',status:'complete',action:'roi_1'}],
+    revisit:{selected_roi:'roi_1',baseline:{valid_pixels:3504,added_candidate_pixels:1104},
+      follow_up:{added_candidate_pixels:262},baseline_added_preview_b64:'UE5H',follow_up_added_preview_b64:'UE5H'}});
+  await task;
+  assert.match(h.el('cmpResult').innerHTML,/1104 → 262/);
+  assert.match(h.el('cmpResult').innerHTML,/32 像素滑窗初筛/);
+  assert.match(h.el('cmpResult').innerHTML,/64 像素滑窗复测/);
+  assert.equal(h.el('cmpReportBtn').style.display,'none');
+});
+test('active monitoring renders the explored window and the supported region',async()=>{
+  const h=harness();h.el('cmpT1').files=[{name:'t1.tif'}];h.el('cmpT2').files=[{name:'t2.tif'}];
+  h.el('cmpPolicy').value='active_rules';await h.el('cmpPolicy').fire('change');
+  assert.equal(h.el('cmpCloudNote').hidden,true);
+  assert.equal(h.el('cmpMonitorOptions').hidden,false);
+  const task=h.run('runCompare()');await tick();
+  assert.ok(h.calls[0].url.endsWith('/monitor_compare'));
+  assert.equal(h.calls[0].body.policy,'active_rules');
+  h.give(0,{status:'complete',trace:[],
+    comparison:{change_overlay_b64:'UE5H',observation:{grid:{width:200,height:100}}},
+    revisit:{selected_roi:'roi_1',window:[20,10,80,40],source:'change_outside_mask',window_size:32,
+      baseline:{valid_pixels:1784,added_candidate_pixels:0},follow_up:{added_candidate_pixels:99},
+      baseline_added_preview_b64:'UE5H',follow_up_added_preview_b64:'UE5H'},
+    active_assessment:{state:'evidence_supported',reason:'change_and_revisit_agree',
+      regions:[{bbox:[30,20,45,35],area_px:99},{bbox:[190,90,201,101],area_px:2}]},
+    monitoring_status:{state:'evidence_supported',notification:'investigate_candidate'}});
+  await task;
+  const result=h.el('cmpResult').innerHTML;
+  assert.match(result,/掩膜外补搜/);assert.match(result,/影像核查提示/);
+  assert.match(result,/白色虚框 · 复测窗口（列 20–79，行 10–39）/);
+  assert.match(result,/青色实框 · 疑似变化外接范围（列 30–44，行 20–34）/);
+  assert.doesNotMatch(result,/列 190–200/);
+  assert.match(result,/32 像素滑窗复测/);
+});
+test('active cloud selection shows egress notice and a coverage error remains unknown',async()=>{
+  const h=harness();h.el('cmpT1').files=[{name:'t1.tif'}];h.el('cmpT2').files=[{name:'t2.tif'}];
+  h.el('cmpPolicy').value='active_agents';await h.el('cmpPolicy').fire('change');
+  assert.equal(h.el('cmpCloudNote').hidden,false);
+  const task=h.run('runCompare()');await tick();
+  assert.equal(h.calls[0].body.policy,'active_agents');
+  h.give(0,{status:'needs_data',reason:'no_eligible_t2_backup',trace:[
+    {tool:'inspect_compare',observation:{common_valid_ratio:.5}}],
+    active_assessment:{state:'observation_missing',reason:'input_not_observable',regions:[]},
+    monitoring_status:{state:'observation_missing',notification:'request_observation'}},422);
+  await task;
+  const result=h.el('cmpResult').innerHTML;
+  assert.match(result,/共同观测不足，暂无法判断/);
+  assert.match(result,/请补充有效观测后重新分析/);
+  assert.doesNotMatch(result,/未发现候选|青色实框/);
+
+  const retry=h.run('runCompare()');await tick();
+  h.give(1,{status:'complete',trace:[],
+    agent_decisions:[{stage:'active_revisit',status:'blocked',fallback_action:'roi_1'}],
+    active_assessment:{state:'insufficient_evidence',reason:'no_validated_region',regions:[]},
+    monitoring_status:{state:'insufficient_evidence',notification:'request_evidence_review'}});
+  await retry;
+  assert.match(h.el('cmpResult').innerHTML,/检测与补搜智能体 · 本次未完成，本地规则接续选择 roi_1/);
+});
+test('a late monitoring response does not replace output after a workflow change',async()=>{
+  const h=harness();h.el('cmpT1').files=[{name:'t1.tif'}];h.el('cmpT2').files=[{name:'t2.tif'}];
+  h.el('cmpPolicy').value='rules';const task=h.run('runCompare()');await tick();
+  h.el('cmpPolicy').value='standard';await h.el('cmpPolicy').fire('change');
+  h.give(0,{status:'complete',trace:[]});await task;
+  assert.equal(h.calls[0].options.signal.aborted,true);
+  assert.match(h.el('cmpResult').innerHTML,/请重新分析/);
 });
 test('comparison options cannot reuse a previous pair report',async()=>{
   const h=harness();h.el('cmpT1').files=[{name:'t1.png'}];h.el('cmpT2').files=[{name:'t2.png'}];

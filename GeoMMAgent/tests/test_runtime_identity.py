@@ -1,12 +1,13 @@
 """Source version checks include helper/catalog edits and exclude credentials/data."""
 from pathlib import Path
 import importlib.util,sys,tempfile,unittest
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from runtime_identity import runtime_fingerprint
 
 
 class RuntimeIdentity(unittest.TestCase):
     def test_helper_edit_changes_identity_while_credentials_do_not(self):
+        (ROOT/'cache').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT/'cache') as directory:
             root=Path(directory);(root/'backend.py').write_text('initial',encoding='utf-8')
             before=runtime_fingerprint(root,'backend')
@@ -16,7 +17,7 @@ class RuntimeIdentity(unittest.TestCase):
             self.assertNotEqual(before,runtime_fingerprint(root,'backend'))
 
     def test_backend_expected_detector_matches_detector_computation(self):
-        path=Path('D:/LMHLD/runtime_identity.py')
+        path=(ROOT.parent / 'LMHLD/runtime_identity.py')
         spec=importlib.util.spec_from_file_location('detector_runtime_identity',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         self.assertEqual(runtime_fingerprint(path.parent,'detector'),module.runtime_fingerprint(path.parent))
 

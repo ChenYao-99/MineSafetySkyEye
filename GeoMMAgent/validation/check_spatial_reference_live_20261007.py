@@ -17,19 +17,19 @@ def main():
     session=requests.Session();session.trust_env=False
     try:
         with (OUT/'startup.log').open('wb') as log:
-            r=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'start_demo.ps1'),
+            r=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/start_demo.ps1'),
                 '-NoBrowser','-LocalFactsOnly','-BackendPort','5190','-DetectorPort','5191'],env=env,stdout=log,stderr=subprocess.STDOUT,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
         assert r.returncode==0,'See startup.log'
         health=session.get(BASE+'/api/health',timeout=10).json();assert health['reporting_mode']=='local_facts_only' and health['detector_runtime_compatible']
         result=[]
         for name in ['LasCruces','Hpakant']:
-            source=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development')/name/'post_BGRN_10m.tif'
+            source=(ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/development')/name/'post_BGRN_10m.tif'
             original=base64.b64encode(source.read_bytes()).decode()
             prep={'source':str(source),'destination':str(OUT/(name+'_controlled_2p5m.tif'))}
             (OUT/'replica_preparation.json').write_text(json.dumps(prep),encoding='utf-8')
             code="""from pathlib import Path
 import sys,json
-sys.path.insert(0,'D:/LMHLD')
+sys.path.insert(0,sys.argv[2])
 from runtime_paths import configure_runtime_paths
 configure_runtime_paths()
 import rasterio,numpy as np
@@ -41,7 +41,7 @@ with rasterio.open(p['source']) as src:
   dst.write(data);dst.descriptions=src.descriptions;dst.scales=src.scales;dst.offsets=src.offsets;dst.update_tags(**src.tags(),engineering_derivative='same_information_controlled_resolution_replay_not_a_new_real_scene')
 """
             script=OUT/'prepare_replica.py';script.write_text(code,encoding='utf-8')
-            subprocess.run(['D:/Miniconda3/envs/lmhld/python.exe',str(script),str(OUT/'replica_preparation.json')],env=env,check=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
+            subprocess.run(['D:/Miniconda3/envs/lmhld/python.exe',str(script),str(OUT/'replica_preparation.json'),str(ROOT.with_name('LMHLD'))],env=env,check=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
             replica=base64.b64encode(Path(prep['destination']).read_bytes()).decode()
             records=[]
             for image,mode in [(original,'native'),(replica,'reference_10m')]:
@@ -69,7 +69,7 @@ with rasterio.open(p['source']) as src:
             'limits':['controlleddevelopmentinputconsistency,not newmine recall/normalfalsealarm acceptance','singleepochopt-inreference route;pairedreference modeexplicitlyrefused']}
         (OUT/'verification.json').write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     finally:
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'stop_demo.ps1'),'-BackendPort','5190','-DetectorPort','5191'],capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ROOT/'deployment/launchers/stop_demo.ps1'),'-BackendPort','5190','-DetectorPort','5191'],capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 if __name__=='__main__':sys.stdout.reconfigure(encoding='utf-8');main()

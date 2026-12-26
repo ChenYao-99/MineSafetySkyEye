@@ -1,9 +1,10 @@
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const base=process.env.KAT_BROWSER_BASE || 'http://127.0.0.1:5118';
-const out=process.env.KAT_BROWSER_OUT || 'D:/GeoMMAgent/cache/portable_task_acceptance_20261007/browser';
+const out=process.env.KAT_BROWSER_OUT || fileURLToPath(new URL('../cache/portable_task_acceptance_20261007/browser', import.meta.url));
 const cdp=process.env.KAT_BROWSER_CDP || 'http://127.0.0.1:9224';
-const inputFile=process.env.KAT_BROWSER_INPUT || 'D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif';
+const inputFile=process.env.KAT_BROWSER_INPUT || fileURLToPath(new URL('../../LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif', import.meta.url));
 const grid=process.env.KAT_BROWSER_GRID || 'native';
 const expectedGsd=process.env.KAT_BROWSER_EXPECTED_GSD || '10';
 await fs.mkdir(out,{recursive:true});

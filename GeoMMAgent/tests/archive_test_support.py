@@ -6,7 +6,7 @@ from case_archive import CaseArchive
 
 
 def isolate_archive(test,service):
-    root=Path('D:/GeoMMAgent/cache/archive_test_runtime');root.mkdir(exist_ok=True)
+    root=(Path(__file__).resolve().parents[1] / 'cache/archive_test_runtime');root.mkdir(parents=True,exist_ok=True)
     directory=tempfile.TemporaryDirectory(dir=root)
     test.addCleanup(directory.cleanup)
     mocked=patch.object(service,'case_archive',CaseArchive(Path(directory.name)/'cases.sqlite3'))

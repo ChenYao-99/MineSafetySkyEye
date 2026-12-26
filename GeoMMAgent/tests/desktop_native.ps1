@@ -10,7 +10,8 @@ if (-not $taskTarget.StartsWith($taskAllowed,[StringComparison]::OrdinalIgnoreCa
     throw 'Acceptance output must remain in the owned D-drive validation directory.'
 }
 $taskOwner = Get-CimInstance Win32_Process -Filter ('ProcessId = '+$ProcessId)
-if ($taskOwner.CommandLine -notlike '*D:\GeoMMAgent\desktop\app.py*') { throw 'Not the owned desktop app.' }
+$taskApp = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\desktop\app.py'))
+if ($taskOwner.CommandLine -notmatch ([regex]::Escape($taskApp) + '("|\s|$)')) { throw 'Not the owned desktop app.' }
 $taskProcess = Get-Process -Id $ProcessId
 Add-Type -AssemblyName System.Drawing
 Add-Type @'

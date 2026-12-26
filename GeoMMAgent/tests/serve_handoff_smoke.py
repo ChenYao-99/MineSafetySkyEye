@@ -1,7 +1,7 @@
 """Ephemeral loopback-only acceptance server. No inference or cloud calls allowed."""
 from pathlib import Path
 import argparse,copy, json, sys,threading
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 import backend as service
 from case_archive import CaseArchive
 import tempfile
@@ -16,7 +16,7 @@ service.llm_fast_check=lambda *args,**kwargs:False
 service.analyze_with_agents=forbid
 service.detector_request=lambda endpoint,*args,**kwargs: {'status':'disabled_for_local_acceptance','detector_loaded':False} if endpoint=='/api/health' else forbid()
 service.coordinator=None
-bank=json.loads(Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
+bank=json.loads((ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005/detector_bank.json').read_text(encoding='utf-8'))
 KNOWN_WORK=False
 SMOKE_SERVER=None
 
@@ -27,7 +27,7 @@ def fixture():
         task=next(t for t in bank['tasks'] if t['id']==name)
         detection=copy.deepcopy(task['detection'])
         if KNOWN_WORK and slot=='upload':
-            path=Path('D:/LMHLD/experiments/government_work_runtime_validation_20261005/API_context_replay_verification.json')
+            path=(ROOT.parent / 'LMHLD/experiments/government_work_runtime_validation_20261005/API_context_replay_verification.json')
             detection=json.loads(path.read_text(encoding='utf-8'))['actual_detector_result_with_public_context']
         result=service.cache_report({'region':'compare' if slot=='compare' else 'upload',
             'detection':detection,'knowledge':[],

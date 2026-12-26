@@ -1,12 +1,13 @@
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import fs from 'node:fs/promises';
-const out='D:/GeoMMAgent/cache/boundary_review_smoke';await fs.mkdir(out,{recursive:true});
+const out=fileURLToPath(new URL('../cache/boundary_review_smoke', import.meta.url));await fs.mkdir(out,{recursive:true});
 const targets=await(await fetch('http://127.0.0.1:9222/json')).json();const target=targets.find(p=>p.type==='page');
 const ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
 let id=0;const waiting=new Map();ws.addEventListener('message',e=>{const r=JSON.parse(e.data),p=waiting.get(r.id);if(p){waiting.delete(r.id);r.error?p.reject(new Error(JSON.stringify(r.error))):p.resolve(r.result)}});
 function cmd(method,params={}){return new Promise((resolve,reject)=>{const k=++id;waiting.set(k,{resolve,reject});ws.send(JSON.stringify({id:k,method,params}))})}
 async function value(expression){const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(JSON.stringify(r.exceptionDetails));return r.result.value}
 await cmd('Page.enable');await cmd('Runtime.enable');await cmd('Emulation.setDeviceMetricsOverride',{width:1400,height:1050,deviceScaleFactor:1,mobile:false});
-await cmd('Page.navigate',{url:'file:///D:/GeoMMAgent/%E7%AB%9E%E8%B5%9B%E6%9D%90%E6%96%99/%E7%8B%AC%E7%AB%8B%E8%BE%B9%E7%95%8C%E5%A4%8D%E6%A0%B8%E5%B7%A5%E5%85%B7.html'});
+await cmd('Page.navigate',{url:pathToFileURL(process.env.KAT_BOUNDARY_REVIEW_HTML || fileURLToPath(new URL('../竞赛材料/独立边界复核工具.html', import.meta.url))).href});
 for(let i=0;i<30;i++){if(await value("typeof CASES!=='undefined' && Boolean(bitmap)"))break;await new Promise(r=>setTimeout(r,300))}
 const meta=await value("({ids:CASES.map(c=>c.id),shape:[canvas.height,canvas.width],source:'original_image_only'})");
 if(meta.ids.join(',')!=='Amyntaio,LasCruces,Hpakant'||meta.shape[1]!==947)throw new Error('Actual independent source review not loaded');

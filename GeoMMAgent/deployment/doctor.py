@@ -9,7 +9,12 @@ configure_runtime_paths()
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--role',choices=['agent','detector'],required=True)
-    parser.add_argument('--source',required=True);args=parser.parse_args();source=Path(args.source).resolve()
+    parser.add_argument('--source',required=True)
+    parser.add_argument('--defer-cuda', action='store_true',
+                        help='Check the torch package here and require CUDA in the detector process before serving.')
+    args=parser.parse_args();source=Path(args.source).resolve()
+    if args.defer_cuda and args.role != 'detector':
+        parser.error('--defer-cuda requires --role detector')
     checks={};details={};sys.path.insert(0,str(source))
     import importlib.metadata
     for name in ['flask','waitress','numpy']:
@@ -39,8 +44,12 @@ def main():
                     checks['archive_integrity']=db.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not db.execute('PRAGMA foreign_key_check').fetchall()
         else:checks['archive_integrity']=True
     else:
-        import torch
-        checks['cuda_available']=torch.cuda.is_available();details['torch']=torch.__version__;details['cuda_build']=torch.version.cuda
+        if args.defer_cuda:
+            details['torch'] = importlib.metadata.version('torch')
+            details['cuda_check'] = 'required_before_detector_serves'
+        else:
+            import torch
+            checks['cuda_available']=torch.cuda.is_available();details['torch']=torch.__version__;details['cuda_build']=torch.version.cuda
         from model_registry import ModelRegistry
         models=Path(os.environ.get('KAT_MODELS_ROOT',str(source/'models_prior')))
         registry=ModelRegistry(os.environ.get('KAT_MODEL_REGISTRY',str(source/'model_registry.json')),models)

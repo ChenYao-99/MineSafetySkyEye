@@ -75,5 +75,33 @@ class ObservationContextTests(unittest.TestCase):
         np.testing.assert_array_equal(self.det.inputs[1][48:80,48:80],b[48:80,48:80])
         stats=response.get_json()['stats'];self.assertNotEqual(stats['t1_ratio'],stats['t2_ratio'])
 
+    def test_inspection_has_a_structured_low_coverage_status_and_no_model_load(self):
+        g = {'crs': 'EPSG:32629', 'transform': [10, 0, 754950, 0, -10, 4156920],
+             'width': 128, 'height': 128}
+        full = np.ones((128, 128), bool)
+        partial = full.copy()
+        partial[:, 64:] = False
+        a = {'georeference': g, '_valid_mask': full, 'acquisition_datetime': '2019-01-07'}
+        b = {'georeference': g, '_valid_mask': partial, 'acquisition_datetime': '2019-01-27'}
+        with patch.object(service, '_prepare_upload', side_effect=[(self.image, a), (self.image, b)]), \
+             patch.object(service, 'input_split', return_value={'reserved': False}), \
+             patch.object(service, '_load_upload_detector', side_effect=AssertionError('inspection loaded weights')):
+            response = self.client.post('/api/inspect_compare', json={})
+        self.assertEqual(response.status_code, 400)
+        body = response.get_json()
+        self.assertEqual(body['status'], 'insufficient_common_observation')
+        self.assertEqual(body['observation']['common_valid_pixels'], 8192)
+        self.assertEqual(body['observation']['minimum_common_valid_ratio'], .6)
+        self.assertEqual(body['observation']['grid'], g)
+
+    def test_pair_inspection_blocks_reserved_input_before_alignment(self):
+        with patch.object(service, '_prepare_upload', return_value=(self.image, {})), \
+             patch.object(service, 'input_split', return_value={'reserved': True, 'case_id': 'test'}), \
+             patch.object(service, 'align_periods', side_effect=AssertionError('reserved input aligned')), \
+             patch.object(service, '_load_upload_detector', side_effect=AssertionError('inspection loaded weights')):
+            response = self.client.post('/api/inspect_compare', json={})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()['inference_status'], 'reserved_test_protected')
+
 
 if __name__=='__main__':unittest.main()

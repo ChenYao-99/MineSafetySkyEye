@@ -1,11 +1,14 @@
 import copy,json,sys,unittest
 from pathlib import Path
-sys.path.insert(0,str(Path('D:/GeoMMAgent')))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 from evidence_reporting import objective_facts,bounded_input,fixed_evidence_report,score_objective_report
 
+@unittest.skipUnless((ROOT / 'cache/competition_readiness_20261005/real_detection.json').is_file(),
+                     'Requires local evaluation fixtures: cache/competition_readiness_20261005/real_detection.json')
 class ObjectiveReportingTests(unittest.TestCase):
     def setUp(self):
-        self.d=json.loads(Path('D:/GeoMMAgent/cache/competition_readiness_20261005/real_detection.json').read_text(encoding='utf-8'))
+        self.d=json.loads((ROOT / 'cache/competition_readiness_20261005/real_detection.json').read_text(encoding='utf-8'))
     def test_real_measurement_fields_and_known_unknown_conditions(self):
         f=objective_facts(self.d);self.assertEqual(f['area_percent'],8.63)
         self.assertEqual(f['largest_area_px'],1481);self.assertEqual(f['largest_area_m2'],148100)

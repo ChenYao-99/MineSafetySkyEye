@@ -30,12 +30,12 @@ import sys
 from datetime import datetime
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
 import numpy as np
 import cv2
 
 REAL = r"D:\竞赛材料\真实场景验证\影像"
-OUT = r"D:\LMHLD\experiments\mining_neg"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "experiments", "mining_neg")
 PS = 32
 # 两半各取多少（默认 1000/1000；T1b 用 600/1400 对齐 MIN8 的配比）
 

@@ -37,7 +37,8 @@ os.environ["SMP_DISABLE_VERSION_CHECK"] = "1"
 from train_prior import compute_prior_map
 
 DATA_ROOT = r"F:\LMHLD\LMHLD_dataset_different_patch_sizes"
-MODELS_ROOT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MODELS_ROOT = os.path.join(ROOT, "models_prior")
 SOURCE = "Emilia-Romagna_Italy_32"
 SRC_WEIGHTS = os.path.join(MODELS_ROOT, f"{SOURCE}_prior1.0_seed42", "best_model.pth")
 OUT_TAG = f"{SOURCE}_upload_seed42"

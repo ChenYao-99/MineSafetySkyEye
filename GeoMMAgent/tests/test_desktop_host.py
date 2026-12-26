@@ -13,6 +13,9 @@ spec.loader.exec_module(host)
 
 
 class DesktopHostTests(unittest.TestCase):
+    def setUp(self):
+        host.CACHE.mkdir(parents=True, exist_ok=True)
+
     def test_workbench_is_injected_only_into_the_exact_local_desktop_page(self):
         window = Mock()
         window.get_current_url.return_value = 'https://example.com/'
@@ -30,7 +33,7 @@ class DesktopHostTests(unittest.TestCase):
 
     def test_original_launcher_is_reused_without_opening_a_browser(self):
         command = host.startup_command(host.options([]))
-        self.assertIn(str(ROOT / 'start_demo.ps1'), command)
+        self.assertIn(str(ROOT / 'deployment/launchers/start_demo.ps1'), command)
         self.assertIn('-NoBrowser', command)
         self.assertNotIn('-LocalFactsOnly', command)
         self.assertNotIn('stop_demo.ps1', ' '.join(command))
@@ -41,6 +44,13 @@ class DesktopHostTests(unittest.TestCase):
         self.assertIn('-LocalFactsOnly', command)
         self.assertIn('5120', command)
         self.assertIn('5121', command)
+
+    def test_detector_follows_project_and_honors_overrides(self):
+        with patch.object(host, 'ROOT', ROOT / 'cache' / '新目录' / 'GeoMMAgent'), patch.dict(host.os.environ, {'KAT_LMHLD_DIR': ''}):
+            self.assertEqual(Path(host.options([]).detector_dir), host.ROOT.parent / 'LMHLD')
+            host.os.environ['KAT_LMHLD_DIR'] = str(ROOT / 'detector_override')
+            self.assertEqual(Path(host.options([]).detector_dir), ROOT / 'detector_override')
+            self.assertEqual(host.options(['--detector-dir', 'custom']).detector_dir, 'custom')
 
     def test_runtime_mismatch_never_reports_ready(self):
         args = host.options([])
@@ -72,14 +82,13 @@ class DesktopHostTests(unittest.TestCase):
         page = host.splash('<script>bad()</script>', failed=True)
         self.assertNotIn('<script>bad()', page)
         self.assertIn('&lt;script&gt;', page)
-        self.assertIn('网页版仍可使用', page)
+        self.assertIn('网页版打开时可独立使用', page)
 
     def test_desktop_paths_are_separate_from_web_frontend_and_on_D(self):
         self.assertEqual(host.CACHE.drive.upper(), 'D:')
         self.assertEqual(host.EXPORTS.drive.upper(), 'D:')
 
     def test_downloads_reserve_unique_names_without_overwriting(self):
-        host.CACHE.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=host.CACHE) as temporary:
             folder = Path(temporary)
             original = folder / 'report.json'
@@ -90,6 +99,23 @@ class DesktopHostTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(first.parent, folder)
             self.assertEqual(second.parent, folder)
+
+    def test_close_request_is_scoped_to_the_desktop_session(self):
+        with tempfile.TemporaryDirectory(dir=host.CACHE) as temporary:
+            root = Path(temporary)
+            launcher_cache = root / 'cache/launcher'
+            launcher_cache.mkdir(parents=True)
+            token = 'a' * 32
+            (launcher_cache / ('desktop-stop-' + 'b' * 32)).touch()
+            window, closed = Mock(), Mock()
+            closed.wait.side_effect = [False, True]
+            with patch.object(host, 'ROOT', root):
+                host.watch_close_request(window, closed, token)
+                window.destroy.assert_not_called()
+                (launcher_cache / ('desktop-stop-' + token)).touch()
+                closed.wait.side_effect = [False]
+                host.watch_close_request(window, closed, token)
+                window.destroy.assert_called_once()
 
 
 if __name__ == '__main__':

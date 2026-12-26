@@ -5,12 +5,13 @@ import json
 import sys
 from pathlib import Path
 import time
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 import detector_service as service
 
 
 def run():
-    source=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
+    source=ROOT / 'datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif'
     image=base64.b64encode(source.read_bytes()).decode(); client=service.app.test_client(); start=time.perf_counter()
     inspection=client.post('/api/inspect_upload',json={'image':image}); assert inspection.status_code==200,inspection.get_json()
     response=client.post('/api/detect_upload',json={'image':image,'model_tag':'mine','roi':[.25,.25,.9,.9]})
@@ -28,7 +29,7 @@ def run():
             'NIR_source':body['band_meta']['nir_source'],'GSD':body['scale_meta'],'roi':body['roi'],
             'model':body['model_info'],'NDVI':body['quant']['ndvi'],'stats':body['stats'],
             'geojson_export':bool(export),'not_a_field_accuracy_benchmark':True,'reserved_test_predictions':0}
-    out=Path('D:/LMHLD/experiments/geotiff_integration_20261003');out.mkdir(exist_ok=True)
+    out=ROOT / 'experiments/geotiff_integration_20261003';out.mkdir(exist_ok=True)
     (out/'real_native_smoke.json').write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     for name in ('rgb_b64','overlay_b64'):(out/(name+'.png')).write_bytes(base64.b64decode(body[name]))
     if export:(out/'detection.geojson').write_bytes(base64.b64decode(export['content_b64']))

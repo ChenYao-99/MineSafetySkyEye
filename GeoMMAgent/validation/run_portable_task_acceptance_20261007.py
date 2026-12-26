@@ -33,7 +33,7 @@ def post(path,data):
 
 
 def launch(environment):
-    command=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(AGENT/'start_demo.ps1'),
+    command=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(AGENT/'deployment/launchers/start_demo.ps1'),
       '-NoBrowser','-LocalFactsOnly','-AgentPython',str(AGENT_PY),'-DetectorPython',str(ML_PY),
       '-DetectorDirectory',str(ML),'-BackendPort','5118','-DetectorPort','5119']
     # Descendant Windows workers may inherit PIPE handles and keep communicate()
@@ -51,7 +51,7 @@ def launch(environment):
 
 
 def stop():
-    result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(AGENT/'stop_demo.ps1'),
+    result=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(AGENT/'deployment/launchers/stop_demo.ps1'),
         '-DetectorDirectory',str(ML),'-BackendPort','5118','-DetectorPort','5119'],capture_output=True,timeout=40,creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode==0,'Owned deployment stop failed'
 
@@ -60,7 +60,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     from build_portable_release_20261007 import build
     build(OUT)
-    state=Path('D:/LMHLD/datasets/mine_benchmark_20261002/STATE.json');state_before=sha(state)
+    state=(ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/STATE.json');state_before=sha(state)
     manifest=json.loads((OUT/'portable_release_manifest.json').read_text(encoding='utf-8'))
     protocol={'registered_at':datetime.now().astimezone().isoformat(),'uninterrupted_workload_seconds':int(os.environ.get('KAT_ACCEPTANCE_SECONDS','1200')),
         'fixed_default_weight_sha256':manifest['default_weight_SHA256'],'production_archive_written':False,
@@ -72,8 +72,8 @@ def main():
     environment=os.environ.copy();environment.update(KAT_MODELS_ROOT=str(ML/'models_prior'),KAT_MODEL_REGISTRY=str(ML/'model_registry.json'),
         TEMP=str(OUT/'tmp'),TMP=str(OUT/'tmp'),PYTHONIOENCODING='utf-8',YOLO_AUTOINSTALL='false')
     environment['KAT_CASE_ARCHIVE_PATH']=str(OUT/('task_archive_'+str(time.time_ns())+'.sqlite3'))
-    qualification=json.loads(Path('D:/LMHLD/datasets/data_conditions_20261007/MineNetCD_qualification.json').read_text(encoding='utf-8'))
-    original=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development')
+    qualification=json.loads((ROOT.parent / 'LMHLD/datasets/data_conditions_20261007/MineNetCD_qualification.json').read_text(encoding='utf-8'))
+    original=(ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/development')
     inputs={name:original/folder/'post_BGRN_10m.tif' for name,folder in [('LasCruces','LasCruces'),('Amyntaio','Amyntaio'),('Hpakant','Hpakant'),('CN_XJ2023','Xinjing')]}
     inputs['LasCruces_pre']=original/'LasCruces/pre_BGRN_10m.tif'
     inputs['CN_XJ2023_pre']=original/'Xinjing/pre_BGRN_10m.tif'

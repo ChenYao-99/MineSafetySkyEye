@@ -18,7 +18,7 @@ import numpy as np
 import cv2
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from detector import LandslideDetector, RISK_RULES          # noqa: E402
 from geo_geometry import MAX_REGIONS_LITE, LITE_MAX_VERTICES  # noqa: E402

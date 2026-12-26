@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys,unittest,base64
 from unittest.mock import patch
-ROOT=Path('D:/LMHLD');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from runtime_paths import configure_runtime_paths
 configure_runtime_paths()
 import numpy as np,rasterio

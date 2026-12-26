@@ -1,13 +1,13 @@
 """Prepare the exact minimum data types for user review; never make a cloud request."""
 from pathlib import Path
 import json,sys
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT));sys.path.insert(0,'D:/LMHLD')
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT.parent / 'LMHLD'))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
 from model_registry import file_sha256
 from evidence_reporting import bounded_input
 from knowledge_base import KnowledgeBase
-OUT=Path('D:/LMHLD/experiments/same_input_reporting_workflow_20261005')
+OUT=(ROOT.parent / 'LMHLD/experiments/same_input_reporting_workflow_20261005')
 def run():
     bank=json.loads((OUT/'detector_bank.json').read_text(encoding='utf-8'));kb=KnowledgeBase();chunks=kb.retrieve('光学筛查 监测范围 人工复核 掩膜变化 量测',k=4)
     rows=[{'local_task_id':t['id'],'task_description':t['task'],'fixture_kind':t['fixture_kind'],

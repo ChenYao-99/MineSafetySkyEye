@@ -1,6 +1,6 @@
 import sys,unittest
 from pathlib import Path
-ROOT=Path('D:/LMHLD');sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'cache/research_dependencies'))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'cache/research_dependencies'))
 import numpy as np
 from rasterio.crs import CRS
 from rasterio.transform import from_origin

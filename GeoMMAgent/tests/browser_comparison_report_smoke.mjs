@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
-const out=process.env.KAT_COMPARE_SMOKE_DIR || 'D:/GeoMMAgent/cache/comparison_report_acceptance_20261006';
+const out=process.env.KAT_COMPARE_SMOKE_DIR || fileURLToPath(new URL('../cache/comparison_report_acceptance_20261006', import.meta.url));
 const base=process.env.KAT_COMPARE_SMOKE_URL || 'http://127.0.0.1:5105';
 const debug=process.env.KAT_COMPARE_DEBUG_URL || 'http://127.0.0.1:9223';
 await fs.mkdir(out,{recursive:true});

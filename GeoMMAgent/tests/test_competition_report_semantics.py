@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import copy,json,sys,unittest
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT));sys.path.insert(0,'D:/LMHLD')
+sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT.parent / 'LMHLD'))
 from evidence_reporting import bounded_input
 from report_grounding import check_known_input_claims,check_detection_numbers,report_input_context,fallback_report
 from report_workflow import ReportCoordinator
@@ -74,6 +74,10 @@ class CompetitionReportSemantics(unittest.TestCase):
         self.assertIn('净变化+0.05个百分点',text)
         self.assertEqual(check_detection_numbers(text,self.pair),[])
 
+    @unittest.skipUnless((ROOT / 'maintenance/phase5_20261014/cloud_acceptance.json').is_file() and
+                         (ROOT / 'maintenance/phase4_20261013/cloud_inputs/M02_detector.json').is_file() and
+                         (ROOT / 'maintenance/phase4_20261013/cloud_inputs/M03_detector.json').is_file(),
+                         'Requires local evaluation fixtures: maintenance/phase5_20261014/cloud_acceptance.json')
     def test_recorded_audit_errors_are_rejected_before_the_next_role(self):
         receipt=json.loads((ROOT/'maintenance/phase5_20261014/cloud_acceptance.json').read_text('utf-8'))
         for task,code in [('M02','audit_numeric_claim_inconsistent'),('M03','audit_provided_condition_called_unknown')]:

@@ -37,11 +37,11 @@ $launch = @{
     DetectorDirectory = (Resolve-Path -LiteralPath '..\LMHLD').Path
 }
 & $launch.DetectorPython -B .\deployment\doctor.py --role detector --source $launch.DetectorDirectory
-.\start_demo.ps1 @launch -CheckOnly
-.\start_demo.ps1 @launch -LocalFactsOnly
+.\deployment\launchers\start_demo.ps1 @launch -CheckOnly
+.\deployment\launchers\start_demo.ps1 @launch -LocalFactsOnly
 ```
 
-从 [本地工作台](http://127.0.0.1:5100/) 打开页面。检测服务默认使用 5101。使用自定义检测目录时，停止服务可运行 `.\stop_demo.ps1 -DetectorDirectory $launch.DetectorDirectory`。桌面窗口沿用两套环境，入口见[桌面说明](../desktop/README.md#在团队安装环境下启动)。
+从 [本地工作台](http://127.0.0.1:5100/) 打开页面。检测服务默认使用 5101。手动启动的部署可通过 `.\deployment\launchers\stop_demo.ps1 -DetectorDirectory $launch.DetectorDirectory` 停止。桌面窗口沿用两套环境，入口见[桌面说明](../desktop/README.md#在团队安装环境下启动)。
 
 ## 验收范围
 
@@ -55,8 +55,8 @@ KAT_DEBUG 仍用于明确选择开发调试。请求缓冲与临时文件保持�
 解释器、检测仓库目录及两端口可指定；后台启动、重复启动检查和停止均核对实际来源目录：
 
 ```powershell
-.\start_demo.ps1 -NoBrowser -LocalFactsOnly -AgentPython D:\path\GeoMMA\Scripts\python.exe -DetectorPython D:\path\lmhld\Scripts\python.exe -DetectorDirectory D:\path\LMHLD -BackendPort 5118 -DetectorPort 5119
-.\stop_demo.ps1 -DetectorDirectory D:\path\LMHLD -BackendPort 5118 -DetectorPort 5119
+.\deployment\launchers\start_demo.ps1 -NoBrowser -LocalFactsOnly -AgentPython D:\path\GeoMMA\Scripts\python.exe -DetectorPython D:\path\lmhld\Scripts\python.exe -DetectorDirectory D:\path\LMHLD -BackendPort 5118 -DetectorPort 5119
+.\deployment\launchers\stop_demo.ps1 -DetectorDirectory D:\path\LMHLD -BackendPort 5118 -DetectorPort 5119
 ```
 
 LocalFactsOnly 明确选择本地量测与事实汇总，不发起云端可用性探测或报告生成；健康接口与报告
@@ -91,7 +91,7 @@ LocalFactsOnly 明确选择本地量测与事实汇总，不发起云端可用�
 启动前检查默认权重、GPU、保留集索引、前端副本和已有数据库完整性；不兼容的SQLite不会被修补。
 归档与备份新增空间检查，D盘空间不足时明确返回错误。
 
-检测进程退出后，可重新运行同一条 `start_demo.ps1` 启动命令恢复检测服务。
+检测进程退出后，可重新运行同一条 `deployment/launchers/start_demo.ps1` 启动命令恢复检测服务。
 后台与已有归档保持运行；被其他进程占用的检测端口不会额外拉起实例。
 若指定的 `KAT_CASE_ARCHIVE_PATH` 与运行中的后台不同，启动器会拒绝复用，避免误用旧归档。
 

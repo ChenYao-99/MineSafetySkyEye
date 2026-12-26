@@ -73,7 +73,7 @@ class ObservationClaims(unittest.TestCase):
         self.assertTrue(check_unsupported_safety_claims('边坡处于稳定状态，矿区安全。',self.facts))
 
     def test_geometry_prompt_uses_original_id_after_area_sorting(self):
-        sys.path.insert(0,'D:/LMHLD')
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2] / 'LMHLD'))
         from geo_geometry import format_geometry_block
         regions=[{'id':32,'bbox':[0,0,59,31],'area_px':1481,'perimeter_px':172.08,
                   'major_axis_px':61.5,'circularity':.6285}]

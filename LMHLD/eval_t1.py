@@ -22,7 +22,6 @@ import sys
 from datetime import datetime
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
 import numpy as np
 import cv2
 import torch
@@ -31,8 +30,9 @@ from detector import LandslideDetector
 from finetune_negatives import _read_4ch, REAL_IMG, PS
 from eval_capability_regression import baige_probs
 
-OUT = r"D:\LMHLD\experiments\mining_neg"
-MODELS_ROOT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "experiments", "mining_neg")
+MODELS_ROOT = os.path.join(ROOT, "models_prior")
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 # (显示名, 权重路径, 训练记录 tag / None 表示无)
@@ -134,7 +134,7 @@ def main():
         row["P3_lmhld_F1"] = None
         row["P3_lmhld_F1_nir_r"] = None
         if tag:
-            for base in (r"D:\LMHLD\experiments\nir_train", r"D:\LMHLD\experiments\domain_gap"):
+            for base in (os.path.join(ROOT, "experiments", "nir_train"), os.path.join(ROOT, "experiments", "domain_gap")):
                 cp = os.path.join(base, f"finetune_{tag}.json")
                 if os.path.exists(cp):
                     d = json.load(open(cp, encoding="utf-8"))

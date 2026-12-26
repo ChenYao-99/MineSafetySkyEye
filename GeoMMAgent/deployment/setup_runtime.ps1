@@ -1,12 +1,14 @@
 param(
     [string]$AgentPython = 'D:\Miniconda3\envs\GeoMMA\python.exe',
     [string]$DetectorPython = 'D:\Miniconda3\envs\lmhld\python.exe',
-    [string]$Destination = 'D:\GeoMMAgent\runtime_deployment'
+    [string]$Destination = (Join-Path $PSScriptRoot '..\runtime_deployment')
 )
 $ErrorActionPreference='Stop'
 $taskDestination=[IO.Path]::GetFullPath($Destination)
 if ([IO.Path]::GetPathRoot($taskDestination) -ne 'D:\') { throw 'Deployment and caches must stay on D:.' }
-if ($taskDestination -in @('D:\GeoMMAgent','D:\LMHLD','D:\Miniconda3')) { throw 'Use a dedicated deployment directory.' }
+$taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$taskDetectorRoot = [IO.Path]::GetFullPath((Join-Path $taskRoot '..\LMHLD'))
+if ($taskDestination.TrimEnd('\') -in @($taskRoot,$taskDetectorRoot,'D:\Miniconda3')) { throw 'Use a dedicated deployment directory.' }
 foreach ($taskPython in @($AgentPython,$DetectorPython)) { if (-not (Test-Path -LiteralPath $taskPython -PathType Leaf)) { throw ('Python interpreter missing: '+$taskPython) } }
 New-Item -ItemType Directory -Path $taskDestination,(Join-Path $taskDestination 'pip_cache'),(Join-Path $taskDestination 'tmp') -Force | Out-Null
 $env:TEMP=Join-Path $taskDestination 'tmp';$env:TMP=$env:TEMP;$env:PIP_CACHE_DIR=Join-Path $taskDestination 'pip_cache'

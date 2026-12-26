@@ -10,7 +10,7 @@ import subprocess
 import sys
 import unittest
 
-ROOT = Path('D:/GeoMMAgent'); DETECTOR = Path('D:/LMHLD')
+ROOT = Path(__file__).resolve().parents[1]; DETECTOR = ROOT.with_name('LMHLD')
 sys.path.insert(0, str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
@@ -67,7 +67,7 @@ def main():
     assert not packet['review_handoff']['project_field_trial_or_expert_endorsement']
     assert not packet['review_handoff']['accepted_human_review_decisions']
     filenames = ['backend.py', 'comparison_reporting.py', 'review_handoff.py', 'evidence_reporting.py',
-                 'http_contract.py', 'project_runtime.py', 'sync_frontend.py', 'start_demo.ps1', 'stop_demo.ps1', 'stop_demo.bat',
+                 'http_contract.py', 'project_runtime.py', 'sync_frontend.py', 'deployment/launchers/start_demo.ps1', 'deployment/launchers/stop_demo.ps1', 'deployment/launchers/workbench.ps1',
                  source.name, mirror.name, 'README.md', 'NOTICE',
                  'tests/test_comparison_reporting.py', 'tests/test_review_handoff_frontend.js',
                  'tests/test_frontend_runtime.js', 'tests/test_frontend_async.js', 'tests/test_request_validation.py',

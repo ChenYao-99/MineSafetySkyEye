@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import datetime,timezone
 from concurrent.futures import ThreadPoolExecutor
 import base64,hashlib,json,os,statistics,subprocess,sys,time,urllib.request,urllib.error
-ROOT=Path('D:/GeoMMAgent');ML=Path('D:/LMHLD');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];ML=ROOT.with_name('LMHLD');sys.path.insert(0,str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
 import psutil

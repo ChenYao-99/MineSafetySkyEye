@@ -118,4 +118,6 @@ class ReportCoordinator(AgentCoordinator):
         return super().run_with_trace(task_content,image_path=image_path,**kwargs)
 
     def status(self,trace):
-        return workflow_status(trace,self.route['mode'],self.route['reason'])
+        status = workflow_status(trace, self.route['mode'], self.route['reason'])
+        status['review_reasons'] = list(self.route['review_reasons'])
+        return status

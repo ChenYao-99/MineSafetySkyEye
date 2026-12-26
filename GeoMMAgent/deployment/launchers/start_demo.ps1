@@ -2,9 +2,10 @@
     [switch]$NoBrowser,
     [switch]$CheckOnly,
     [switch]$LocalFactsOnly,
+    [switch]$PassThru,
     [string]$AgentPython = 'D:\Miniconda3\envs\GeoMMA\python.exe',
     [string]$DetectorPython = 'D:\Miniconda3\envs\lmhld\python.exe',
-    [string]$DetectorDirectory = 'D:\LMHLD',
+    [string]$DetectorDirectory = $(if ($env:KAT_LMHLD_DIR) { $env:KAT_LMHLD_DIR } else { Join-Path $PSScriptRoot '..\..\..\LMHLD' }),
     [ValidateRange(1024,65535)][int]$BackendPort = 5100,
     [ValidateRange(1024,65535)][int]$DetectorPort = 5101,
     [ValidateRange(5,180)][int]$TimeoutSeconds = 90
@@ -12,7 +13,7 @@
 $ErrorActionPreference = 'Stop'
 $taskSystemModules = [IO.Path]::Combine($PSHOME, 'Modules')
 $env:PSModulePath = $taskSystemModules + [IO.Path]::PathSeparator + $env:PSModulePath
-$taskRoot = [IO.Path]::GetFullPath($PSScriptRoot)
+$taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if ([IO.Path]::GetPathRoot($taskRoot) -ne 'D:\') { throw 'Project runtime and caches must stay on D:.' }
 $taskPython = [IO.Path]::GetFullPath($AgentPython)
 $taskDetectorPython = [IO.Path]::GetFullPath($DetectorPython)
@@ -43,10 +44,21 @@ $taskDoctor = Join-Path $taskRoot 'deployment\doctor.py'
 if (Test-Path -LiteralPath $taskDoctor -PathType Leaf) {
     & $taskPython $taskDoctor --role agent --source $taskRoot
     if ($LASTEXITCODE -ne 0) { throw 'Backend deployment preflight failed;no service was started.' }
-    & $taskDetectorPython $taskDoctor --role detector --source $taskDetectorRoot
+    # Check artifacts now, but import PyTorch only once, inside the detector.
+    & $taskDetectorPython $taskDoctor --role detector --source $taskDetectorRoot --defer-cuda
     if ($LASTEXITCODE -ne 0) { throw 'Detector/default-model deployment preflight failed;no service was started.' }
+    $env:KAT_REQUIRE_CUDA = '1'
 }
-$taskHealth = Read-KatHealth
+# A refused HTTP connection can take seconds on Windows. Check both ports
+# together and only probe a service when its port is already listening.
+$taskListeners = @(Get-NetTCPConnection -State Listen -LocalPort @($BackendPort,$DetectorPort) -ErrorAction SilentlyContinue)
+$taskHealth = $null
+if ($taskListeners) {
+    $taskHealth = Read-KatHealth
+    if (-not $taskHealth -and $taskListeners.LocalPort -contains $BackendPort) {
+        throw 'Backend port is occupied but the health endpoint is unavailable. No duplicate backend was started.'
+    }
+}
 if ($null -ne $taskHealth) {
     if ($taskHealth.service -ne 'kat-backend' -or $taskHealth.runtime_root -ne $taskRoot -or $taskHealth.backend_code_sha256 -ne $taskCodeHash -or $taskHealth.backend_runtime_sha256 -ne $taskRuntimeHash) {
         throw 'Backend port is running another deployment or an older runtime. No duplicate service was started.'
@@ -74,10 +86,7 @@ if ($null -ne $taskHealth) {
         Write-Host ('Recovering stopped detector. Logs: '+$taskRecoveryLogs)
     }
 } else {
-    $taskListener = Get-NetTCPConnection -State Listen -LocalPort $BackendPort -ErrorAction SilentlyContinue
-    if ($taskListener) { throw 'Backend port is occupied but the health endpoint is unavailable. No duplicate backend was started.' }
-    $taskDetectorListener = Get-NetTCPConnection -State Listen -LocalPort $DetectorPort -ErrorAction SilentlyContinue
-    if ($taskDetectorListener) {
+    if ($taskListeners.LocalPort -contains $DetectorPort) {
         try { $taskDetectorHealth = Invoke-RestMethod -Uri ($taskDetectorURL+'/api/health') -TimeoutSec 2 }
         catch { throw 'Detector port is occupied without a valid health endpoint.' }
         $taskExpectedDetectorHash = & $taskDetectorPython (Join-Path $taskDetectorRoot 'runtime_identity.py')
@@ -105,14 +114,18 @@ do {
     if ($taskHealth -and $taskHealth.service -eq 'kat-backend' -and $taskHealth.runtime_root -eq $taskRoot -and $taskHealth.backend_code_sha256 -eq $taskCodeHash -and $taskHealth.backend_runtime_sha256 -eq $taskRuntimeHash -and $taskHealth.detector_online -and $taskHealth.detector_runtime_compatible) {
         $taskDetectorHealth = Invoke-RestMethod -Uri ($taskDetectorURL+'/api/health') -TimeoutSec 2
         if ($taskDetectorHealth.runtime_root -ne $taskDetectorRoot) { throw 'Detector is serving a different source directory.' }
+        if ($env:KAT_REQUIRE_CUDA -eq '1' -and $null -eq $taskDetectorHealth.cuda_memory) {
+            throw 'Detector deployment requires an available CUDA device.'
+        }
         if ($LocalFactsOnly -and $taskHealth.reporting_mode -ne 'local_facts_only') { throw 'Existing service is not in the requested local-facts mode.' }
         Write-Host ('Ready: ' + $taskURL + '/')
         Write-Host 'Detector weights are loaded on first use; this startup check is not an accuracy validation.'
         if (-not $NoBrowser) { Start-Process ($taskURL + '/') }
+        if ($PassThru) { $taskHealth }
         exit 0
     }
     if ($taskProcess -and $taskProcess.HasExited) { throw ('Backend stopped during startup. Inspect: ' + $taskStderr) }
     if ($taskRecoveredDetector -and $taskRecoveredDetector.HasExited) { throw 'Recovered detector stopped during startup. Inspect cache\launcher recovery logs.' }
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 200
 } while ([DateTime]::UtcNow -lt $taskDeadline)
 throw ('Services did not become ready within ' + $TimeoutSeconds + ' seconds. Inspect '+$taskRoot+'\cache\launcher and '+$taskDetectorURL+'/api/health . No success was reported.')

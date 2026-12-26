@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
 import html
@@ -13,17 +14,20 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import time
 from urllib.request import ProxyHandler, build_opener
 from urllib.parse import urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from project_runtime import configure_runtime_paths
+from project_runtime import configure_runtime_paths, detector_directory
 
 TITLE = '矿安天眼 · 影像分析工作台'
 CACHE = ROOT / 'cache' / 'desktop'
 EXPORTS = ROOT / 'data' / 'desktop_exports'
+LAUNCHERS = ROOT / 'deployment' / 'launchers'
+POWERSHELL = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 SCENES = (
     ('影像检测', 'scene-mine'), ('变化分析', 'scene-compare'),
     ('智能体问答', 'scene-qa'), ('案例归档', 'scene-archive'),
@@ -38,16 +42,23 @@ def port_number(value):
     return number
 
 
+def session_token(value):
+    if not re.fullmatch(r'[0-9a-f]{32}', value):
+        raise argparse.ArgumentTypeError('无效的启动会话')
+    return value
+
+
 def options(argv=None):
     parser = argparse.ArgumentParser(description=TITLE)
     parser.add_argument('--backend-port', type=port_number, default=5100)
     parser.add_argument('--detector-port', type=port_number, default=5101)
     parser.add_argument('--agent-python', default='D:/Miniconda3/envs/GeoMMA/python.exe')
     parser.add_argument('--detector-python', default='D:/Miniconda3/envs/lmhld/python.exe')
-    parser.add_argument('--detector-dir', default='D:/LMHLD')
+    parser.add_argument('--detector-dir', default=str(detector_directory(ROOT)))
     parser.add_argument('--local-facts-only', action='store_true')
     parser.add_argument('--debug-port', type=port_number)
     parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--launcher-session', type=session_token, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.backend_port == args.detector_port or args.debug_port in (args.backend_port, args.detector_port):
         parser.error('界面、检测和可选调试端口必须不同')
@@ -56,8 +67,8 @@ def options(argv=None):
 
 def startup_command(args):
     command = [
-        'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', str(ROOT / 'start_demo.ps1'), '-NoBrowser', '-TimeoutSeconds', '150',
+        str(POWERSHELL), '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', str(LAUNCHERS / 'start_demo.ps1'), '-NoBrowser', '-TimeoutSeconds', '150',
         '-AgentPython', str(Path(args.agent_python)),
         '-DetectorPython', str(Path(args.detector_python)),
         '-DetectorDirectory', str(Path(args.detector_dir)),
@@ -86,6 +97,43 @@ def run_launcher(args):
         raise RuntimeError(f'本地服务启动检查未通过，请查看{output}和cache/launcher。')
 
 
+def request_workbench_action(mode, *arguments):
+    output = CACHE / 'session_actions.log'
+    command = [str(POWERSHELL), '-NoProfile', '-ExecutionPolicy', 'Bypass',
+               '-File', str(LAUNCHERS / 'workbench.ps1'), '-Mode', mode, *arguments]
+    with output.open('a', encoding='utf-8') as stream:
+        subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
+                         stdout=stream, stderr=subprocess.STDOUT,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def watch_close_request(window, closed, token):
+    request = ROOT / 'cache' / 'launcher' / f'desktop-stop-{token}'
+    while not closed.wait(0.2):
+        if request.is_file():
+            window.destroy()
+            return
+
+
+def wait_for_session(closed, token):
+    """The launcher publishes the token atomically after all startup checks."""
+    sessions = ROOT / 'cache' / 'launcher' / 'workbench_sessions.json'
+    deadline = time.monotonic() + 150
+    while not closed.is_set():
+        try:
+            desktop = json.loads(sessions.read_text(encoding='utf-8')).get('Desktop')
+        except (FileNotFoundError, PermissionError):
+            desktop = None
+        # A Windows venv can run the app in a child of the pythonw launcher.
+        # Both processes share the same unique session token, not the same PID.
+        if desktop and desktop.get('token') == token:
+            return True
+        if time.monotonic() >= deadline:
+            raise RuntimeError('工作台启动检查超时，请查看启动窗口和日志。')
+        closed.wait(0.1)
+    return False
+
+
 def verify_health(value, args):
     from runtime_identity import runtime_fingerprint
     if (value.get('service') != 'kat-backend'
@@ -93,20 +141,29 @@ def verify_health(value, args):
             or value.get('backend_runtime_sha256') != runtime_fingerprint(ROOT, 'backend')
             or not value.get('detector_online')
             or value.get('detector_runtime_compatible') is not True):
-        raise RuntimeError('本地服务来源或版本不匹配，请使用原有停止工具结束旧服务后重试')
+        raise RuntimeError('本地服务来源或版本不匹配，请结束旧工作台后重试')
     if args.local_facts_only and value.get('reporting_mode') != 'local_facts_only':
         raise RuntimeError('当前服务不是请求的本地事实模式')
 
 
 def splash(message, failed=False):
     title = '启动未完成' if failed else '正在准备工作区'
+    accent = '#ffb39c' if failed else '#83e0d0'
     return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <style>body{{margin:0;background:#0b1628;color:#dbe9f6;font:16px "Microsoft YaHei",sans-serif;
-    display:grid;min-height:100vh;place-items:center}}main{{max-width:650px;padding:52px}}
-    .brand{{color:#59d8cf;letter-spacing:5px;font-size:14px}}h1{{font-size:38px;font-weight:600}}
-    p{{line-height:1.9;white-space:pre-wrap}}small{{color:#98abc3}}</style>
-    <main><div class="brand">矿安天眼 / DESKTOP</div><h1>{title}</h1>
-    <p>{html.escape(message)}</p><small>桌面与网页版共享本地服务。关闭桌面窗口后，网页版仍可使用。</small></main></html>'''
+    <style>body{{margin:0;background:radial-gradient(ellipse at 25% 15%,#17454a,transparent 65%),#0f2935;
+    color:#dfedf0;font:15px "Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    display:grid;min-height:100vh;place-items:center}}main{{max-width:600px;padding:48px;overflow-wrap:anywhere}}
+    .brand{{color:{accent};letter-spacing:3px;font-size:17px;font-weight:600}}
+    h1{{font-size:32px;font-weight:600;margin:20px 0 14px;color:#fff}}
+    p{{line-height:1.9;white-space:pre-wrap;margin:0 0 22px}}small{{color:#afc8d1}}
+    .loading{{height:3px;width:100%;background:#ffffff1b;overflow:hidden;margin:0 0 24px}}
+    .loading::before{{content:"";display:block;width:35%;height:100%;background:{accent};
+    animation:slide 1.25s ease-in-out infinite alternate}}
+    @keyframes slide{{to{{transform:translateX(185%)}}}}
+    @media(prefers-reduced-motion:reduce){{.loading::before{{animation:none}}}}</style>
+    <main><div class="brand">矿安天眼</div><h1>{title}</h1>
+    <p>{html.escape(message)}</p>{'' if failed else '<div class="loading" role="progressbar"></div>'}
+    <small>桌面与网页版共享本地服务。网页版打开时可独立使用。</small></main></html>'''
 
 
 def show_message(title, message):
@@ -118,6 +175,10 @@ def install_workbench(window, url):
     if window.get_current_url() != url:
         return None
     css = (ROOT / 'desktop/workbench.css').read_text(encoding='utf-8')
+    terrain = ROOT / 'desktop/mine-terrain.png'
+    if terrain.is_file():
+        image = base64.b64encode(terrain.read_bytes()).decode('ascii')
+        css += f'\n.kat-workbench .desk-terrain {{ background-image:url("data:image/png;base64,{image}"); }}'
     source = (ROOT / 'desktop/workbench.js').read_text(encoding='utf-8').rstrip().removesuffix(';')
     # Apply CSS and DOM composition in one renderer call. Separate asynchronous
     # calls could briefly expose an unstyled layout after a page reload.
@@ -220,7 +281,8 @@ def main(argv=None):
         def record(status):
             value = {'status': status, 'pid': os.getpid(), 'url': url,
                      'profile': str(profile), 'exports': str(EXPORTS),
-                     'services_continue_after_window_close': True,
+                     'launcher_session': args.launcher_session,
+                     'services_continue_after_window_close': True if not args.launcher_session else None,
                      'local_facts_only_requested': args.local_facts_only,
                      'workbench_ready': frontend_ready.is_set(),
                      'debug_port': args.debug_port}
@@ -235,22 +297,33 @@ def main(argv=None):
                 window.evaluate_js(f'document.querySelector(\'[data-target="{scene}"]\').click()')
 
         def about():
+            lifetime = ('通过入口启动的桌面版可关窗或再次双击同一入口停止。'
+                        '两个版本都停止后，后台服务随之结束。' if args.launcher_session else
+                        '当前窗口独立启动，后台服务由部署工具管理。')
             show_message(TITLE, '独立桌面窗口，复用原有网页功能与本地服务。\n\n'
                          f'网页版：{url}\n默认导出目录：{EXPORTS}\n'
-                         f'日志：{CACHE / "desktop.log"}\n\n'
-                         '关闭窗口不会停止本地服务；服务可用原有stop_demo.bat停止。')
+                         f'日志：{CACHE / "desktop.log"}\n\n{lifetime}')
 
+        def open_browser():
+            if args.launcher_session:
+                request_workbench_action('Web', '-OpenOnly')
+            else:
+                webbrowser.open(url)
+
+        tools = [MenuAction('在浏览器中打开', open_browser)]
+        if args.launcher_session:
+            tools.append(MenuAction('停止网页版', lambda: request_workbench_action('Web', '-StopOnly')))
+        tools.extend([MenuAction('打开导出目录', lambda: os.startfile(EXPORTS)),
+                      MenuAction('打开桌面日志目录', lambda: os.startfile(CACHE)),
+                      MenuSeparator(), MenuAction('关闭桌面窗口', lambda: window.destroy())])
         menus = [Menu('工作区', [MenuAction(title, lambda key=scene: switch_scene(key))
                                for title, scene in SCENES]),
-                 Menu('工具', [MenuAction('在浏览器中打开', lambda: webbrowser.open(url)),
-                               MenuAction('打开导出目录', lambda: os.startfile(EXPORTS)),
-                               MenuAction('打开桌面日志目录', lambda: os.startfile(CACHE)),
-                               MenuSeparator(), MenuAction('关闭桌面窗口', lambda: window.destroy())]),
+                 Menu('工具', tools),
                  Menu('帮助', [MenuAction('关于与运行说明', about)])]
-        window = webview.create_window(TITLE, html=splash('正在检查并启动本地分析服务，请稍候。\n'
-                    '首次启动需要核对运行环境和模型文件。'),
+        window = webview.create_window(TITLE, html=splash('正在核对模型和案例库，准备检测服务与多智能体。\n'
+                    '检查通过后会自动进入工作台。'),
                     width=size['width'], height=size['height'], min_size=(1000, 720),
-                    background_color='#0B1628', text_select=True, zoomable=True, maximized=True,
+                    background_color='#0F2935', text_select=True, zoomable=True, maximized=True,
                     menu=menus)
         download_hooked = False
         downloads = {}
@@ -349,16 +422,22 @@ def main(argv=None):
             closed.set()
             prefs_path.write_text(json.dumps(size), encoding='utf-8')
             record('closed')
-            logging.info('Desktop window closed; shared web services left running')
+            logging.info('Desktop window closed')
 
         def start_services():
+            if args.launcher_session:
+                threading.Thread(target=watch_close_request, args=(window, closed, args.launcher_session),
+                                 daemon=True).start()
             try:
-                run_launcher(args)
+                if args.launcher_session:
+                    if not wait_for_session(closed, args.launcher_session):
+                        return
+                else:
+                    run_launcher(args)
                 verify_health(read_health(url), args)
                 if not closed.is_set():
                     window.load_url(url)
-                    record('ready')
-                    logging.info('Desktop ready: %s', url)
+                    logging.info('Loading desktop workbench: %s', url)
             except Exception as error:
                 logging.exception('Desktop startup failed')
                 if not closed.is_set():
@@ -375,6 +454,7 @@ def main(argv=None):
         record('starting')
         logging.info('Starting desktop process %s, target %s', os.getpid(), url)
         webview.start(start_services, gui='edgechromium', storage_path=str(profile), private_mode=False,
+                      icon=str(ROOT / 'desktop' / 'workbench.ico'),
                       localization={'global.ok': '确定', 'global.cancel': '取消',
                                     'global.saveFile': '保存文件',
                                     'windows.fileFilter.allFiles': '所有文件'})
@@ -385,6 +465,11 @@ def main(argv=None):
         return 1
     finally:
         ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
+        if args.launcher_session:
+            try:
+                request_workbench_action('Desktop', '-ReleaseDesktop', args.launcher_session)
+            except OSError:
+                logging.exception('Unable to release the desktop session')
 
 
 if __name__ == '__main__':

@@ -37,11 +37,11 @@ import torch.optim as optim
 import segmentation_models_pytorch as smp
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\LMHLD")
 
 NATIVE = r"F:\LMHLD\LMHLD_dataset_different_patch_sizes"
 TILED = r"F:\LMHLD\LMHLD_tiled"
-OUT = r"D:\LMHLD\models_prior"
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "models_prior")
 PS = 32
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 

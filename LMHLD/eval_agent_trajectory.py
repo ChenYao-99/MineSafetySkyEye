@@ -29,8 +29,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 # 端口可用环境变量覆盖 —— 便于在隔离实例上做 A/B 回归而不打扰 live 服务,
 # 也便于用不同 KAT_OUT 保留每一轮结果(不覆盖既有基线)。
 API = os.environ.get("KAT_API", "http://localhost:5100/api")
-OUT = os.environ.get("KAT_OUT", r"D:\LMHLD\experiments\agent_eval")
-HISTORY = r"D:\GeoMMAgent\results"          # 历史 trace 目录
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.environ.get("KAT_OUT", os.path.join(ROOT, "experiments", "agent_eval"))
+HISTORY = os.path.join(os.path.dirname(ROOT), "GeoMMAgent", "results")          # 历史 trace 目录
 P_IMG = r"D:\竞赛材料\真实场景验证\影像"
 
 # ── 参考标注 (对标 Earth-Bench 的 reference steps) ──

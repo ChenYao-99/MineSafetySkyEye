@@ -4,6 +4,12 @@ import tempfile
 from pathlib import Path
 
 
+def detector_directory(project_root):
+    """Keep the two repositories siblings unless an external detector is configured."""
+    override = os.environ.get('KAT_LMHLD_DIR')
+    return Path(override or Path(project_root).parent / 'LMHLD').resolve()
+
+
 def configure_runtime_paths():
     root=Path(__file__).resolve().parent/'cache/runtime'
     if root.drive.upper()=='C:':raise RuntimeError('本项目缓存必须保存在D盘项目目录')

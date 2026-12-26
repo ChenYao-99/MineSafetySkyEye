@@ -1,7 +1,7 @@
 """One known-development inference, then archive/review/export without any replay."""
 from pathlib import Path
 import base64,hashlib,json,sys,time,urllib.request
-ROOT=Path('D:/GeoMMAgent');sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()
 OUT=ROOT/'cache/archive_workflow_acceptance_20261006';OUT.mkdir(exist_ok=True)
@@ -14,7 +14,7 @@ def post(path,data):
 
 
 def main():
-    image=Path('D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
+    image=(ROOT.parent / 'LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
     case=post('/api/cases',{'mine_name':'LasCruces 开发影像工程验收','title':'实际模型与归档闭环','notes':'已观察开发数据，不是新盲测或现场试用'})
     start=time.monotonic()
     result=post('/api/pipeline_upload',{'image':base64.b64encode(image.read_bytes()).decode(),'model_tag':'mine','case_id':case['case_id']})

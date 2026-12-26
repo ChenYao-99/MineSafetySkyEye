@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 import hashlib,json,shutil,sys
 
-ROOT=Path(__file__).resolve().parents[1];ML=Path('D:/LMHLD')
+ROOT=Path(__file__).resolve().parents[1];ML=ROOT.with_name('LMHLD')
 sys.path.insert(0,str(ROOT))
 from project_runtime import configure_runtime_paths
 configure_runtime_paths()

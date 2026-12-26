@@ -1,6 +1,7 @@
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const out='D:/GeoMMAgent/cache/case_delivery_20261008_v2';
+const out=fileURLToPath(new URL('../cache/case_delivery_20261008_v2', import.meta.url));
 const target=await(await fetch('http://127.0.0.1:9228/json/new?about:blank',{method:'PUT'})).json();
 const ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
 let id=0;const pending=new Map(),network=[];

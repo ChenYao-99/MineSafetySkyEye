@@ -146,7 +146,7 @@ class UploadContracts(unittest.TestCase):
         result = compute_spectral_index(self.image)
         self.assertFalse(result["available"])
         self.assertFalse(compute_spectral_index(np.ones((8,8,4),np.float32))['available'])
-        path='D:/LMHLD/datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif'
+        path=os.path.join(service.LMHLD_DIR, 'datasets/mine_benchmark_20261002/development/LasCruces/post_BGRN_10m.tif')
         self.assertTrue(compute_spectral_index(path)['available'])
 
     def test_invalid_reflectance_excluded_without_inventing_SWIR(self):

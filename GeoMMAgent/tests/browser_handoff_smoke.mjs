@@ -1,5 +1,6 @@
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
-const out=process.env.KAT_HANDOFF_SMOKE_DIR || 'D:/GeoMMAgent/cache/handoff_browser_smoke_20261005';
+const out=process.env.KAT_HANDOFF_SMOKE_DIR || fileURLToPath(new URL('../cache/handoff_browser_smoke_20261005', import.meta.url));
 const base=process.env.KAT_HANDOFF_SMOKE_URL || 'http://127.0.0.1:5105';
 const requireKnown=process.argv.includes('--expect-known-work');
 await fs.mkdir(out,{recursive:true});

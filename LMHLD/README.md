@@ -48,7 +48,9 @@ python detector_service.py 5101
 | `GET /api/health` | 查看服务状态 |
 | `POST /api/inspect_upload` | 核查影像输入及可用信息 |
 | `POST /api/detect_upload` | 单期影像检测 |
-| `POST /api/compare` | 两期候选变化对比 |
+| `POST /api/inspect_compare` | 预检两期影像的日期、格网与共同观测范围 |
+| `POST /api/compare` | 两期候选变化对比，可返回局部复测候选 |
+| `POST /api/revisit_compare` | 对选定窗口复测并返回对应的原生格网证据 |
 | `POST /api/geometry_export` | 导出量测和矢量结果 |
 
 服务启动后可访问 [本地健康接口](http://127.0.0.1:5101/api/health)。模型按任务加载，完成一次实际检测还需要与输入匹配的权重和测试影像。
